@@ -1,0 +1,27 @@
+{
+  "name": "wow-ah-mcp",
+  "version": "2.0.0",
+  "description": "Serverless Multi-AH WoW Forever market radar and public Remote MCP on Cloudflare Workers + D1.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node probar.mjs && node scripts/verificar_publicable.mjs",
+    "verify": "node scripts/verificar_publicable.mjs",
+    "demo": "node scripts/seed_demo.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TomasCzentner/wow-ah-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "cloudflare-workers",
+    "d1",
+    "world-of-warcraft",
+    "auction-house"
+  ]
+}

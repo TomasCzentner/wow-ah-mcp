@@ -1,0 +1,14 @@
+# wow-ah-mcp
+
+> Serverless Multi-AH auction house intelligence and public read-only Remote MCP on Cloudflare Workers + D1.
+
+- Live Portal: https://wow.czai.dev
+- Server Card: https://wow.czai.dev/.well-known/mcp/server-card.json
+- Full Spec: https://wow.czai.dev/llms-full.txt
+- Remote MCP (Streamable HTTP JSON-RPC 2.0): https://wow.czai.dev/mcp
+- Markets: forever-us-alliance-110 (default), forever-us-horde-113, forever-us-alliance-111, forever-us-horde-114
+- REST Endpoints: GET /api/markets, GET /api/estado?market=<id>, GET /api/mercado?market=<id>, GET /api/buscar?market=<id>&q=<q>&sector=<sector>&senal=<VALLE|PICO|RESET_FALSO>&limite=<n>, GET /api/item/<item_id>?market=<id>
+- MCP Tools (market tools accept market_id): listar_mercados, precio_item, tendencia_item, top_mercado, tramos_horarios, guia_contexto_local, evaluar_oportunidades_jugador, reportar_feedback
+- Documentation: README.md, docs/GETTING_STARTED.md, docs/AGENT_PLAYBOOK.md, docs/FAQ.md, ARCHITECTURE.md, AGENTS.md, SECURITY.md, CONTRIBUTING.md
+- Portable Skill: skills-portables/wow-ah-copilot/SKILL.md
+- Test Command: npm test

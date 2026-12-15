@@ -1,0 +1,49 @@
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+User-agent: Claude-SearchBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+User-agent: Googlebot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+User-agent: Bingbot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/mcp/server-card.json
+Allow: /sitemap.xml
+Disallow: /api/buscar
+
+Sitemap: https://wow.czai.dev/sitemap.xml

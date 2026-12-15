@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>wow.czai.dev · WoW Forever Auction House &amp; Remote MCP</title>
+  <meta name="description" content="Serverless Multi-AH market intelligence and public read-only Remote MCP for World of Warcraft Forever: real sales vs expirations, fake reset detection, and 3h intraday blocks.">
+  <link rel="canonical" href="https://wow.czai.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="wow.czai.dev · WoW Forever Auction House &amp; Remote MCP">
+  <meta property="og:description" content="Serverless Multi-AH market intelligence and public read-only Remote MCP for World of Warcraft Forever: real sales vs expirations, fake reset detection, and 3h intraday blocks.">
+  <meta property="og:url" content="https://wow.czai.dev/">
+  <meta property="og:image" content="https://wow.czai.dev/og-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="wow.czai.dev · WoW Forever Auction House &amp; Remote MCP">
+  <meta name="twitter:description" content="Serverless Multi-AH market intelligence and public read-only Remote MCP for World of Warcraft Forever.">
+  <meta name="twitter:image" content="https://wow.czai.dev/og-preview.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "wow.czai.dev",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, MCP",
+        "url": "https://wow.czai.dev/",
+        "description": "Serverless Multi-AH market intelligence and public read-only Remote MCP for World of Warcraft Forever, separating real auction sales from expirations and fake price resets.",
+        "author": {
+          "@type": "Person",
+          "name": "Tomas Czentner",
+          "url": "https://czai.dev"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does wow.czai.dev separate real sales from expired auctions?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Consecutive hourly snapshots from the official Blizzard Game Data API track disappearing listings separately from expired auctions and flag Fake Resets when price spikes occur without recent sales volume."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I connect the public Remote MCP server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Use the read-only Streamable HTTP endpoint https://wow.czai.dev/mcp in ChatGPT Connectors, Claude, Codex CLI, Cursor, or Antigravity with no OAuth or Battle.net login required."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is local SavedVariables integration safe under Blizzard ToS?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Local SavedVariables integration reads passive addon .lua files under WTF/Account/.../SavedVariables/ strictly read-only, with zero memory injection, automation, or game-file modifications."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <a href="#market" class="brand-link" id="brand-home">
+          <svg class="brand-logo" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+            <path d="M6.5 15.5L10 11.5L13 13.5L17.5 8.5" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="17.5" cy="8.5" r="1.5" fill="var(--gold)"/>
+          </svg>
+          <span class="brand-title">wow.czai.dev</span>
+        </a>
+        <nav class="nav-desktop segmented" aria-label="Primary views">
+          <button type="button" class="nav-btn is-active" data-view="market" id="nav-market-desk">Market</button>
+          <button type="button" class="nav-btn" data-view="guia" id="nav-guia-desk">Guide &amp; MCP</button>
+        </nav>
+      </div>
+      <div class="topbar-actions">
+        <span class="freshness" id="freshness-label">Loading...</span>
+        <button type="button" class="btn btn-ghost btn-lang" id="btn-lang" aria-label="Switch language EN / ES">
+          <span id="lang-label">EN | ES</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-icon" id="btn-theme" aria-label="Toggle light or dark theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <div class="wrap subbar-inner">
+      <nav class="nav-mobile segmented" aria-label="Mobile views">
+        <button type="button" class="nav-btn is-active" data-view="market" id="nav-market-mob">Market</button>
+        <button type="button" class="nav-btn" data-view="guia" id="nav-guia-mob">Guide &amp; MCP</button>
+      </nav>
+      <div class="market-picker">
+        <label for="market-select" class="sr-only" id="market-label">Auction house</label>
+        <select id="market-select" aria-label="Auction house">
+          <option value="forever-us-alliance-110">US PvP Alliance (House 110)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <main class="wrap main-grid">
+    <!-- VIEW 1: MARKET -->
+    <div id="view-market" class="view-section">
+      <section class="hero-block">
+        <div class="hero-copy">
+          <h1 id="hero-title">Auction House Pulse · US PvP Alliance</h1>
+          <p class="hero-sub" id="hero-sub">
+            Minimum prices, real 24h sales volume, and alerts when listings spike without genuine demand.
+          </p>
+        </div>
+
+        <div class="kpi-grid" aria-label="Market metrics">
+          <article class="kpi">
+            <div class="kpi-head">
+              <span class="kpi-label" id="lbl-kpi-pub">Active listings</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg>
+            </div>
+            <strong class="kpi-val" id="kpi-pub">-</strong>
+            <span class="kpi-sub" id="sub-kpi-pub">In latest snapshot</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-head">
+              <span class="kpi-label" id="lbl-kpi-items">Tracked items</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg>
+            </div>
+            <strong class="kpi-val" id="kpi-items">-</strong>
+            <span class="kpi-sub" id="sub-kpi-items">With active price</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-head">
+              <span class="kpi-label" id="lbl-kpi-oro">Gold volume (24h)</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h5"/></svg>
+            </div>
+            <strong class="kpi-val" id="kpi-oro">-</strong>
+            <span class="kpi-sub" id="kpi-oro-sub">Estimated sales</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-head">
+              <span class="kpi-label" id="lbl-kpi-senales">Real dips today</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="1.8" aria-hidden="true"><path d="M12 3l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/></svg>
+            </div>
+            <strong class="kpi-val" id="kpi-senales">-</strong>
+            <span class="kpi-sub" id="kpi-senales-sub">Below 7d median</span>
+          </article>
+        </div>
+
+        <div class="toolbar" role="search" aria-label="Search and filter items">
+          <div class="search-field">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+            <label for="search-input" class="sr-only" id="lbl-search">Search item by name</label>
+            <input type="search" id="search-input" placeholder="Search item (e.g. Dreamfoil, Runecloth, Mooncloth)..." autocomplete="off">
+          </div>
+          <div class="select-field">
+            <label for="sector-select" class="sr-only" id="lbl-sector">Filter by category</label>
+            <select id="sector-select">
+              <option value="">All categories</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="radar-title">
+        <div class="panel-head radar-head">
+          <div>
+            <h2 id="radar-title">Market Radar</h2>
+            <p class="muted radar-desc" id="radar-desc">Items trading below their 7-day median with active sales.</p>
+          </div>
+          <div class="tabs segmented" role="tablist" aria-label="Market views">
+            <button type="button" role="tab" class="tab is-active" data-tab="valles" aria-selected="true"><span id="tab-valles-lbl">Dips</span> <span class="tab-count" id="cnt-valles"></span></button>
+            <button type="button" role="tab" class="tab" data-tab="picos" aria-selected="false"><span id="tab-picos-lbl">Peaks</span> <span class="tab-count" id="cnt-picos"></span></button>
+            <button type="button" role="tab" class="tab" data-tab="resets" aria-selected="false"><span id="tab-resets-lbl">Fake Resets</span> <span class="tab-count" id="cnt-resets"></span></button>
+            <button type="button" role="tab" class="tab" data-tab="volumen" aria-selected="false"><span id="tab-volumen-lbl">Top Volume</span> <span class="tab-count" id="cnt-volumen"></span></button>
+          </div>
+        </div>
+
+        <div id="sort-status" role="status" class="sr-only" aria-live="polite"></div>
+
+        <div tabindex="0" role="region" aria-labelledby="tabla-caption" class="table-wrapper">
+          <table id="tabla-mercado" class="radar-table">
+            <caption id="tabla-caption" class="sr-only">WoW Forever auction house items</caption>
+            <thead>
+              <tr>
+                <th scope="col" data-type="text"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-item">Item</button></th>
+                <th scope="col" data-type="text"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-sector">Category</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-min">Min</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-med">7d Med</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d24">24h %</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d7">7d %</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-vta">Sales 4h / 24h</button></th>
+                <th scope="col" data-type="text" id="th-state">Signal</th>
+              </tr>
+            </thead>
+            <tbody id="tabla-body">
+              <tr><td colspan="8" class="empty-cell">Loading market data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel chart-panel" aria-labelledby="chart-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="chart-title">Daily Market Activity</h2>
+            <p class="muted" id="chart-sub">Daily gold volume index (base 100 at window start).</p>
+          </div>
+        </div>
+        <div class="svg-wrap" id="market-chart"></div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: GUIDE & MCP -->
+    <section id="view-guia" class="view-section" hidden>
+      <div class="hero-copy">
+        <h1 id="guia-title">Guide &amp; Remote MCP Integration</h1>
+        <p class="hero-sub" id="guia-sub">
+          I built this serverless edge market radar and public Remote MCP so any player or AI assistant can separate real auction demand from fake price resets across multiple WoW Forever houses.
+        </p>
+      </div>
+
+      <div class="guide-grid">
+        <article class="panel guide-card">
+          <h2 id="g-how-title">1. How Market Intelligence Works</h2>
+          <ul class="guide-list" id="g-how-list"></ul>
+        </article>
+
+        <article class="panel guide-card">
+          <div class="panel-head">
+            <div>
+              <h2 id="g-mcp-title">2. Connect Remote MCP in 60 Seconds</h2>
+              <p class="muted" id="g-mcp-sub">Read-only Streamable HTTP endpoint. Pick your client below.</p>
+            </div>
+          </div>
+          <div class="segmented client-tabs" role="tablist" aria-label="MCP Client">
+            <button type="button" role="tab" class="tab client-tab is-active" data-client="chatgpt" aria-selected="true">ChatGPT</button>
+            <button type="button" role="tab" class="tab client-tab" data-client="claude" aria-selected="false">Claude</button>
+            <button type="button" role="tab" class="tab client-tab" data-client="codex" aria-selected="false">Codex / Cursor</button>
+            <button type="button" role="tab" class="tab client-tab" data-client="antigravity" aria-selected="false">Antigravity</button>
+          </div>
+          <p class="muted client-note" id="client-note"></p>
+          <div class="code-wrap">
+            <pre class="code-box" id="mcp-client-code"></pre>
+            <button type="button" class="btn btn-primary copy-btn" id="btn-copy-client">Copy</button>
+          </div>
+          <span class="muted copy-status" id="guide-copy-status" aria-live="polite"></span>
+        </article>
+
+        <article class="panel guide-card">
+          <h2 id="g-local-title">3. Pair With Local Game Data (Read-Only)</h2>
+          <p class="muted" id="g-local-sub"></p>
+          <div class="tos-callout" id="g-tos-box">
+            <strong id="g-tos-title">Blizzard ToS &amp; Privacy Guarantee</strong>
+            <span id="g-tos-body">Remote MCP reads public Blizzard Game Data API snapshots only (no Battle.net login, no OAuth). Local SavedVariables integration reads passive addon .lua files under WTF/Account/.../SavedVariables/ strictly read-only, with zero memory injection, automation, or game-file edits.</span>
+          </div>
+          <div class="code-wrap">
+            <pre class="code-box" id="local-prompt-code"></pre>
+            <button type="button" class="btn btn-ghost copy-btn" id="btn-copy-prompt">Copy</button>
+          </div>
+          <span class="muted copy-status" id="prompt-copy-status" aria-live="polite"></span>
+        </article>
+
+        <article class="panel guide-card">
+          <h2 id="g-ax-title">4. Multi-AH API, /llms.txt &amp; Open Source</h2>
+          <ul class="guide-list" id="g-ax-list"></ul>
+          <div class="guide-links">
+            <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost">/llms.txt</a>
+            <a href="/api/markets" target="_blank" rel="noopener" class="btn btn-ghost">/api/markets</a>
+            <a href="https://czai.dev" target="_blank" rel="noopener" class="btn btn-primary" id="g-portfolio-link">czai.dev AI Labs</a>
+          </div>
+        </article>
+      </div>
+
+      <section class="walkthrough-section" aria-labelledby="wt-title">
+        <div class="walkthrough-head">
+          <h2 id="wt-title">Visual Walkthrough: How It Works</h2>
+          <p class="muted" id="wt-sub">Follow these four visual steps to read the market radar and connect your AI assistant safely.</p>
+        </div>
+        <div class="walkthrough-grid" id="wt-grid"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span id="footer-api">Auction data from the Blizzard Entertainment Game Data API.</span>
+      <span id="footer-right"><span id="footer-ret">30-day rolling retention</span> · <a href="/llms.txt">/llms.txt</a> · <a href="https://czai.dev" target="_blank" rel="noopener">czai.dev</a></span>
+    </div>
+  </footer>
+
+  <dialog id="item-dialog" aria-labelledby="dlg-item-title">
+    <div class="dlg-head">
+      <div>
+        <h2 id="dlg-item-title">Item</h2>
+        <p class="muted" id="dlg-item-sub">-</p>
+      </div>
+      <div class="dlg-head-actions">
+        <a id="dlg-wowhead" href="#" target="_blank" rel="noopener" class="btn btn-ghost">Wowhead Forever</a>
+        <button type="button" class="btn btn-ghost" id="dlg-close">Close</button>
+      </div>
+    </div>
+    <div id="dlg-body" class="dlg-body"></div>
+  </dialog>
+
+  <dialog id="walkthrough-dialog" aria-labelledby="wt-dlg-title">
+    <div class="dlg-head">
+      <div>
+        <h2 id="wt-dlg-title">Step</h2>
+        <p class="muted" id="wt-dlg-sub"></p>
+      </div>
+      <div class="dlg-head-actions">
+        <button type="button" class="btn btn-ghost" id="wt-dlg-close">Close</button>
+      </div>
+    </div>
+    <div class="dlg-body">
+      <img id="wt-dlg-img" class="wt-dlg-img" alt="">
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
