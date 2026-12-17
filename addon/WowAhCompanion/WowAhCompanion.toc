@@ -1,0 +1,10 @@
+## Interface: 16001
+## Interface-Classic: 16001
+## Interface-BCC: 20504
+## Title: WoW AH Companion
+## Notes: Read-only character context exporter and 1:1 manual T2 order checklist for wow.czai.dev
+## Author: Tomas Czentner
+## Version: 2.0.0
+## SavedVariablesPerCharacter: WowAhCompanionDB
+
+Core.lua

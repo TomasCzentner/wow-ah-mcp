@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createHandler } from './src/index.js';
+import { evaluarPisoAlcista, evaluarCompresionMargen } from './src/planner.js';
 import { generarSqlDesdeFoto, sanearSqlPublico } from './scripts/actualizar_desde_foto.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -97,7 +98,8 @@ async function main() {
   assert.equal(resCard.status, 200);
   const card = await resCard.json();
   assert.equal(card.transport.endpoint, 'https://wow.czai.dev/mcp');
-  assert.equal(card.capabilities.tools.length, 8);
+  assert.equal(card.capabilities.tools.length, 9);
+  assert.ok(card.capabilities.tools.some(t => t.name === 'planificar_profesion'));
 
   const resMarkets = await handler(new Request('https://wow.czai.dev/api/markets'));
   assert.equal(resMarkets.status, 200);
@@ -159,7 +161,8 @@ async function main() {
 
   const rList = await mcpPost({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const jList = await rList.json();
-  assert.equal(jList.result.tools.length, 8);
+  assert.equal(jList.result.tools.length, 9);
+  assert.ok(jList.result.tools.some(t => t.name === 'planificar_profesion'));
   assert.ok(jList.result.tools.some(t => t.name === 'listar_mercados'));
   assert.ok(jList.result.tools.some(t => t.name === 'reportar_feedback'));
   assert.ok(jList.result.tools.some(t => t.name === 'guia_contexto_local'));
@@ -403,6 +406,139 @@ async function main() {
   assert.equal(telMap['mcp_tools_list|mcp_client'], 1);
   assert.equal(telMap['mcp_call:listar_mercados|mcp_client'], 1);
   assert.ok(!telRows.some(r => String(r.ruta).includes('invented_evil_tool')), 'Unknown tool must not pollute telemetria_diaria');
+
+  // 10. Regresion Fake Reset outlier (+692207% fuera de picos) y 3h intraday blocks en item_historia_dia
+  sqliteDb.prepare(`
+    INSERT OR REPLACE INTO items_mercado (market_id, item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, publicadas, ventas_24h, vencidas_24h, oro_24h, ventas_4h, reset_falso, senal, actualizado_t)
+    VALUES ('forever-us-alliance-110', 12210, 'Tasty Raptor Bites', 'Cocina', 143, 143, 0, 0, 5, 248, 2, 35464, 0, 0, 'ESTABLE', ?)
+  `).run(tNow - 3600);
+  const updOutlier = generarSqlDesdeFoto({
+    v: 2, casa: 110, t: tNow + 60, publicaciones: 5,
+    it: [12210],
+    un: [989999],
+    b: [1],
+    c: [5],
+  }, { marketId: 'forever-us-alliance-110' });
+  sqliteDb.exec(updOutlier.sql);
+  const rowOut = sqliteDb.prepare("SELECT reset_falso, senal FROM items_mercado WHERE market_id = 'forever-us-alliance-110' AND item_id = 12210").get();
+  assert.equal(rowOut.reset_falso, 1, 'Extreme price spike >= 500% must flag reset_falso=1');
+  assert.equal(rowOut.senal, 'RESET_FALSO', 'Extreme price spike must not be PICO');
+  const mktOut = await (await handler(new Request('https://wow.czai.dev/api/mercado?market=forever-us-alliance-110'))).json();
+  assert.ok(!mktOut.picos.some(x => x.item_id === 12210), 'Outlier must never appear in picos');
+  const itemDet = await (await handler(new Request('https://wow.czai.dev/api/item/12210?market=forever-us-alliance-110'))).json();
+  assert.ok(itemDet.bloques_3h.some(b => b.precio_min_med === 989999), '3h intraday block must populate from snapshot');
+
+  // 11. Fase 2A: planificar_profesion (T2|v1 + Auctionator Shopping List + guard sin ventas 4h)
+  sqliteDb.prepare(`
+    INSERT OR REPLACE INTO items_mercado (market_id, item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, publicadas, ventas_24h, vencidas_24h, oro_24h, ventas_4h, reset_falso, senal, actualizado_t)
+    VALUES
+      ('forever-us-alliance-110', 2589, 'Linen Cloth', 'Telas e Hilos', 22, 20, 0, 10, 5000, 10000, 10, 220000, 500, 0, 'ESTABLE', ?),
+      ('forever-us-alliance-110', 2592, 'Wool Cloth', 'Telas e Hilos', 134, 120, 0, 10, 4000, 8000, 10, 1072000, 400, 0, 'ESTABLE', ?),
+      ('forever-us-alliance-110', 4306, 'Silk Cloth', 'Telas e Hilos', 193, 150, 0, 20, 3000, 5000, 10, 965000, 300, 0, 'ESTABLE', ?),
+      ('forever-us-alliance-110', 1251, 'Linen Bandage', 'Primeros Auxilios', 99999, 100, 0, 99899, 5, 10, 1, 9999, 0, 0, 'ESTABLE', ?)
+  `).run(tNow, tNow, tNow, tNow);
+  const rPlan = await (await mcpPost({
+    jsonrpc: '2.0',
+    id: 95,
+    method: 'tools/call',
+    params: {
+      name: 'planificar_profesion',
+      arguments: {
+        profesion: 'First Aid',
+        rango_actual: 1,
+        rango_objetivo: 100,
+        market_id: 'forever-us-alliance-110',
+        stock: [{ item_id: 2589, cant: 10 }],
+      },
+    },
+  })).json();
+  assert.equal(rPlan.result.isError, false);
+  const scPlan = rPlan.result.structuredContent;
+  assert.equal(scPlan.profesion, 'First Aid');
+  assert.ok(scPlan.pasos.length >= 1, 'Debe generar pasos de subida');
+  assert.ok(scPlan.t2_order_compact.startsWith('T2|v1|First Aid|forever-us-alliance-110|'), 'Debe emitir T2|v1 compacto');
+  assert.ok(scPlan.auctionator_shopping_list.includes('"Linen Cloth"'), 'Debe emitir Auctionator Shopping List');
+  assert.equal(scPlan.pasos[0].fuente_recupero, 'vendor_sin_vtas4h', 'Con vtas_4h=0 no debe contar ganancia AH inflada');
+
+  // 12. D-012: WowAhCompanion.toc debe declarar Interface 16001 (y coincidir con NQA_QuestTrail.toc en czai)
+  const companionTocPath = path.join(AQUI, 'addon', 'WowAhCompanion', 'WowAhCompanion.toc');
+  assert.ok(fs.existsSync(companionTocPath), 'Debe existir addon/WowAhCompanion/WowAhCompanion.toc');
+  const companionToc = fs.readFileSync(companionTocPath, 'utf8');
+  const companionIface = companionToc.match(/^##\s*Interface:\s*(\d+)/m)?.[1];
+  assert.equal(companionIface, '16001', 'WowAhCompanion.toc debe usar ## Interface: 16001 para WoW Forever');
+  const nqaTocPath = path.resolve(AQUI, '..', '..', 'addon', 'NQA_QuestTrail', 'NQA_QuestTrail.toc');
+  if (fs.existsSync(nqaTocPath)) {
+    const nqaIface = fs.readFileSync(nqaTocPath, 'utf8').match(/^##\s*Interface:\s*(\d+)/m)?.[1];
+    assert.equal(companionIface, nqaIface, 'WowAhCompanion.toc debe coincidir con Interface de NQA_QuestTrail.toc');
+  }
+
+  // 13. D-012: WowAhCompanion Core.lua debe normalizar '||' escapado por WoW EditBox en parseT2
+  const companionLuaPath = path.join(AQUI, 'addon', 'WowAhCompanion', 'Core.lua');
+  const companionLua = fs.readFileSync(companionLuaPath, 'utf8');
+  assert.ok(companionLua.includes('string.find(clean, "^T2||")'), 'Core.lua parseT2 debe detectar header escapado T2||');
+  assert.ok(companionLua.includes('string.gsub(clean, "||", "|")'), 'Core.lua parseT2 debe desescapar || -> |');
+  for (const sym of ['ShowCommodityBuy', 'MultiSearchExact', 'SetDisplayMode', 'SelectRecipe', 'GET_ITEM_INFO_RECEIVED', 'ITEM_DATA_LOAD_RESULT', 'RequestLoadItemDataByID', 'ContinueOnItemLoad', 'CHAT_MSG_LOOT']) {
+    assert.ok(companionLua.includes(sym), `Core.lua debe portar integracion 1:1 ${sym}`);
+  }
+  for (const banned of ['loadstring', 'C_Timer', 'OnUpdate', 'Sniper', 'Tuca']) {
+    assert.ok(!companionLua.includes(banned), `Core.lua MIT no debe contener ${banned}`);
+  }
+  const simularParseT2Lua = (raw) => {
+    let clean = String(raw || '').replace(/[\r\n]/g, '').trim();
+    if (/^T2\|\|/.test(clean)) clean = clean.replace(/\|\|/g, '|');
+    const m = clean.match(/^T2\|(v\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)$/);
+    return m ? { ver: m[1], prof: m[2], market: m[3], buyRaw: m[4], craftRaw: m[5] } : null;
+  };
+  const parsedEscaped = simularParseT2Lua('T2||v1||Alchemy||us-forever-alliance||2447:5,765:5,3371:5||2330:5\n');
+  assert.deepEqual(parsedEscaped, {
+    ver: 'v1',
+    prof: 'Alchemy',
+    market: 'us-forever-alliance',
+    buyRaw: '2447:5,765:5,3371:5',
+    craftRaw: '2330:5',
+  }, 'Debe parsear orden pegada en EditBox de WoW con ||');
+  const parsedEscapedEmptyBuy = simularParseT2Lua('T2||v1||First Aid||forever-us-alliance-110||||2330:5');
+  assert.deepEqual(parsedEscapedEmptyBuy, {
+    ver: 'v1',
+    prof: 'First Aid',
+    market: 'forever-us-alliance-110',
+    buyRaw: '',
+    craftRaw: '2330:5',
+  }, 'Debe preservar campo vacio (|||| -> ||) tras desescapar EditBox');
+  const parsedUnescapedEmptyBuy = simularParseT2Lua('T2|v1|First Aid|forever-us-alliance-110||2330:5');
+  assert.equal(parsedUnescapedEmptyBuy?.craftRaw, '2330:5', 'Debe seguir parseando orden sin escape con campo vacio');
+
+  // 14. D-012: Senales econometricas validadas (floor_shifted_up & margin_squeezed_draining) sin jerga estadistica
+  const histPiso = [
+    { dia: '2026-12-09', minimo: 4500 },
+    { dia: '2026-12-10', minimo: 4600 },
+    { dia: '2026-12-11', minimo: 4400 },
+    { dia: '2026-12-12', minimo: 4550 },
+    { dia: '2026-12-13', minimo: 5200 },
+    { dia: '2026-12-14', minimo: 6900 },
+    { dia: '2026-12-15', minimo: 7450 },
+  ];
+  const sigFloor = evaluarPisoAlcista(histPiso, {
+    publicadas: 5000, ventas_4h: 120, ventas_24h: 800, precio_min: 7900, precio_med_7d: 5800,
+  });
+  assert.equal(sigFloor?.code, 'floor_shifted_up', 'Debe detectar floor_shifted_up con volumen y piso sostenido');
+  assert.ok(!/cusum|z_rob|mad|4d\/3d/i.test(sigFloor.message_en + sigFloor.message_es), 'Copy publico sin jerga estadistica');
+  const sigFloorFlat = evaluarPisoAlcista(histPiso, {
+    publicadas: 50, ventas_4h: 0, ventas_24h: 2, precio_min: 7900, precio_med_7d: 5800,
+  });
+  assert.equal(sigFloorFlat, null, 'No debe disparar floor_shifted_up sin volumen activo');
+
+  const sigMargin = evaluarCompresionMargen({
+    costoMats: 10000,
+    item: { precio_min: 9500, precio_med_7d: 10800, ventas_4h: 45, ventas_24h: 300, publicadas: 900, delta_24h: -5 },
+  });
+  assert.equal(sigMargin?.code, 'margin_squeezed_draining', 'Debe detectar margin_squeezed_draining en consumible con drenaje');
+  const sigMarginDump = evaluarCompresionMargen({
+    costoMats: 10000,
+    item: { precio_min: 6000, precio_med_7d: 6200, ventas_4h: 45, ventas_24h: 300, publicadas: 900, delta_24h: -5 },
+    historiaItem: [{ minimo: 6100 }, { minimo: 6000 }, { minimo: 5900 }, { minimo: 6200 }],
+  });
+  assert.equal(sigMarginDump, null, 'Debe descartar recetas estructuralmente negativas (dumping skill-up)');
 
   console.log('[OK] wow-ah-mcp probar.mjs: all Multi-AH, MCP & Red Team tests passed');
 }

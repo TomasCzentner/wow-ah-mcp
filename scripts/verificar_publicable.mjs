@@ -22,6 +22,7 @@ const PROHIBIDOS = [
   { nombre: 'secret_op', re: /\bop:\/\/[^\s"']+/i },
   { nombre: 'personal_email', re: /[A-Za-z0-9._%+-]+@(gmail|hotmail|yahoo|outlook)\.com/i },
   { nombre: 'emoji', re: /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u },
+  { nombre: 'wrong_brand_wow_classic', re: /\b(?:WoW|World of Warcraft)\s+Classic\b|\bClassic\s+AH\b/i },
   ...EXTRA,
 ];
 

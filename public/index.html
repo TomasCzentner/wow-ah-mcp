@@ -205,11 +205,11 @@
                 <th scope="col" data-type="text"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-item">Item</button></th>
                 <th scope="col" data-type="text"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-sector">Category</button></th>
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-min">Min</button></th>
-                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-med">7d Med</button></th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-med">7-Day Avg</button></th>
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d24">24h %</button></th>
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d7">7d %</button></th>
-                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-vta">Sales 4h / 24h</button></th>
-                <th scope="col" data-type="text" id="th-state">Signal</th>
+                <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-vta">Sold (4h / 24h)</button></th>
+                <th scope="col" data-type="text" id="th-state">Status</th>
               </tr>
             </thead>
             <tbody id="tabla-body">
@@ -252,9 +252,14 @@
               <p class="muted" id="g-mcp-sub">Read-only Streamable HTTP endpoint. Pick your client below.</p>
             </div>
           </div>
+          <div class="tos-callout" id="g-noinstall-box">
+            <strong id="g-noinstall-title">Web &amp; Mobile: Zero downloads, zero JSON</strong>
+            <span id="g-noinstall-body">On Claude (Web &amp; Mobile) or ChatGPT Plus (Developer Mode on web), paste the URL below into Connectors. No PC, no JSON file, and no skill installation required.</span>
+          </div>
           <div class="segmented client-tabs" role="tablist" aria-label="MCP Client">
-            <button type="button" role="tab" class="tab client-tab is-active" data-client="chatgpt" aria-selected="true">ChatGPT</button>
-            <button type="button" role="tab" class="tab client-tab" data-client="claude" aria-selected="false">Claude</button>
+            <button type="button" role="tab" class="tab client-tab is-active" data-client="chatgpt" aria-selected="true">ChatGPT Plus</button>
+            <button type="button" role="tab" class="tab client-tab" data-client="claude-web" aria-selected="false">Claude Web / Mobile</button>
+            <button type="button" role="tab" class="tab client-tab" data-client="claude" aria-selected="false">Claude Desktop (JSON)</button>
             <button type="button" role="tab" class="tab client-tab" data-client="codex" aria-selected="false">Codex / Cursor</button>
             <button type="button" role="tab" class="tab client-tab" data-client="antigravity" aria-selected="false">Antigravity</button>
           </div>
@@ -291,6 +296,11 @@
         </article>
       </div>
 
+      <details class="power-mode" id="power-mode-box">
+        <summary id="power-mode-summary">Optional Power Mode: In-Game Companion Addon (Coming in Phase 2B)</summary>
+        <p class="muted" id="power-mode-body">No addon is required to use wow.czai.dev or the Remote MCP. For players who want an in-game checklist, an optional open-source MIT companion addon (WowAhCompanion) is in preparation with 1:1 click-assist for Auction House searches, Vendor quantity prep, and Profession recipe selection (zero automation, 100% Blizzard ToS compliant).</p>
+      </details>
+
       <section class="walkthrough-section" aria-labelledby="wt-title">
         <div class="walkthrough-head">
           <h2 id="wt-title">Visual Walkthrough: How It Works</h2>
@@ -308,10 +318,13 @@
     </div>
   </footer>
 
-  <dialog id="item-dialog" aria-labelledby="dlg-item-title">
+  <dialog id="item-dialog" closedby="any" aria-labelledby="dlg-item-title">
     <div class="dlg-head">
-      <div>
-        <h2 id="dlg-item-title">Item</h2>
+      <div class="dlg-title-wrap">
+        <div class="dlg-title-row">
+          <h2 id="dlg-item-title">Item</h2>
+          <span id="dlg-item-sig"></span>
+        </div>
         <p class="muted" id="dlg-item-sub">-</p>
       </div>
       <div class="dlg-head-actions">
@@ -322,7 +335,7 @@
     <div id="dlg-body" class="dlg-body"></div>
   </dialog>
 
-  <dialog id="walkthrough-dialog" aria-labelledby="wt-dlg-title">
+  <dialog id="walkthrough-dialog" closedby="any" aria-labelledby="wt-dlg-title">
     <div class="dlg-head">
       <div>
         <h2 id="wt-dlg-title">Step</h2>

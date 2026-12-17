@@ -22,7 +22,7 @@ Use this skill whenever a player asks what to **buy**, **sell**, **craft**, or *
 ## 3. Step 2 -- Gather `player_context.v1`
 
 - **Local PC/Mac agent (Claude Code, Codex CLI, Cursor, Antigravity):**
-  1. Read `SavedVariables` strictly read-only (`C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\<ACCOUNT>\SavedVariables\` on Windows, `/Applications/World of Warcraft/_forever_/WTF/Account/<ACCOUNT>/SavedVariables/` on macOS): `Auctionator.lua`, `Baganator.lua`, `Bagnon.lua`, `BagBrother.lua`, or `WowMcp.lua` (or call `guia_contexto_local`).
+  1. Read `SavedVariables` strictly read-only (`C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\<ACCOUNT>\SavedVariables\` on Windows, `/Applications/World of Warcraft/_forever_/WTF/Account/<ACCOUNT>/SavedVariables/` on macOS): `WowAhCompanion.lua` (optional opt-in companion export), `Auctionator.lua`, `Baganator.lua`, `Bagnon.lua`, `BagBrother.lua`, or `WowMcp.lua` (or call `guia_contexto_local`).
   2. Extract `profesiones[]` (English keys preferred: `alchemy`, `herbalism`, `tailoring`, `enchanting`, `blacksmithing`, `engineering`, `mining`, `leatherworking`, `skinning`, `cooking`), `presupuesto_oro`, optional `stock[]`, and `no_vender[]`.
 - **Web chat without disk access (ChatGPT Web, Claude Web):**
   1. Ask in 1 message for: region/faction, level/professions, gold budget, optional stock, and reserved items (`no_vender`).
@@ -30,5 +30,6 @@ Use this skill whenever a player asks what to **buy**, **sell**, **craft**, or *
 ## 4. Step 3 -- Evaluate Against Live Market
 
 1. Call `evaluar_oportunidades_jugador` with `market_id`, `profesiones`, `presupuesto_oro`, `stock`, and `no_vender`.
-2. Check `precio_item`, `tendencia_item`, and `tramos_horarios` for specific items.
-3. Present `COMPRAR`, `VENDER`, and `EVITAR_RESET_FALSO` actions with net margin (after 5% AH cut) and best 3h time block.
+2. Call `planificar_profesion` when a player asks to level a profession or craft for profit: it computes exact reagents, vendor-vs-AH buys (enforcing 4h liquidity safety), an Auctionator Shopping List, and a compact `T2|v1|...` payload for the optional `WowAhCompanion` addon (`/wowah`).
+3. Check `precio_item`, `tendencia_item`, and `tramos_horarios` for specific items.
+4. Present `COMPRAR`, `VENDER`, `CRAFTEAR`, and `EVITAR_RESET_FALSO` actions with net margin (after 5% AH cut) and best 3h time block.

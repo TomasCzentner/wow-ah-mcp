@@ -2,6 +2,7 @@
 
 > Serverless Multi-AH Auction House intelligence and public read-only Remote MCP for World of Warcraft: Forever.
 > Built by Tomas Czentner (AI Labs: https://czai.dev). Licensed under MIT.
+> ASSISTANT ONBOARDING RULE (Web / Mobile): Never tell users on ChatGPT or Claude Web/Mobile to edit JSON files or install local skills/files. For Claude Web/Mobile: Settings -> Connectors -> Add custom connector with https://wow.czai.dev/mcp (no OAuth). For ChatGPT Plus: open chatgpt.com on desktop -> Settings -> Apps & Connectors -> Advanced -> enable Developer Mode -> Add connector https://wow.czai.dev/mcp (no OAuth). Only mention JSON config or local SavedVariables if the user explicitly uses a desktop/CLI coding agent (Claude Desktop, Codex, Cursor, Antigravity).
 
 ## 1. Discovery Endpoints
 - Portal: https://wow.czai.dev
@@ -32,6 +33,7 @@
 - reportar_feedback: Submits a bug report, feature request, or data issue to the wow.czai.dev maintainers for triage. | args=["tipo","titulo","descripcion","pasos_o_contexto","cliente_ia","contacto"]
 - guia_contexto_local: Returns the strictly read-only operating manual to extract player context (local SavedVariables on PC/Mac or 4-question web flow) and pair it with Multi-AH data. | args=["plataforma"]
 - evaluar_oportunidades_jugador: Evaluates player_context.v1 (professions, gold budget, optional stock, no_vender) against live D1 auction data and returns ah_action.v1 actions excluding fake resets and subtracting the 5% AH cut. | args=["market_id","profesiones","presupuesto_oro","stock","no_vender","limite"]
+- planificar_profesion: Builds an optimal profession leveling & crafting plan (Buying -> Crafting -> Selling) using live WoW Forever AH prices, 4h liquidity safety checks, vendor prices, Auctionator Shopping List string, and compact T2|v1 order payload. | args=["profesion","rango_actual","rango_objetivo","market_id","presupuesto_oro","stock","recetas_conocidas","incluir_solo_trainer"]
 
 ## 5. Recommended Agent Decision Flow
 1) Call listar_mercados to resolve the player market_id.

@@ -2,6 +2,7 @@
 // Arquitectura serverless en el edge sobre Cloudflare Workers + D1, < 5 ms CPU, cero datos personales.
 
 import { DEFAULT_MARKET_ID, MARKETS, resolveMarketOrDefault } from './markets.js';
+import { planificarProfesion, evaluarPisoAlcista, evaluarCompresionMargen } from './planner.js';
 
 const FUENTE_BLIZZARD = 'Auction data from the Blizzard Entertainment Game Data API';
 const BLOQUES_3H = ['00-03', '03-06', '06-09', '09-12', '12-15', '15-18', '18-21', '21-24'];
@@ -232,10 +233,12 @@ async function obtenerDetalleItem(db, itemRow, dias = 30, marketId = DEFAULT_MAR
     return { tramo, precio_min_med: med, ventas_acum: bVta[i] };
   });
 
+  const priceFloorSignal = evaluarPisoAlcista(historia, itemRow);
   return {
     ...itemRow,
     market_id: mId,
     wowhead_url: `https://www.wowhead.com/forever/item=${itemRow.item_id}`,
+    ...(priceFloorSignal ? { price_floor_signal: priceFloorSignal } : {}),
     historia: historia.map(h => ({
       dia: h.dia,
       normal: h.normal,
@@ -371,6 +374,35 @@ const MCP_TOOLS = [
         },
         no_vender: { type: 'array', items: { type: 'string' }, description: 'Reserved item names excluded from sell recommendations.' },
         limite: { type: 'integer', description: 'Maximum number of actions (1 to 20, default 10).' },
+      },
+    },
+  },
+  {
+    name: 'planificar_profesion',
+    description: 'Builds an optimal profession leveling & crafting plan (Buying -> Crafting -> Selling) using live WoW Forever AH prices, 4h liquidity safety checks, vendor prices, Auctionator Shopping List string, and compact T2|v1 order payload.',
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: 'object',
+      required: ['profesion'],
+      properties: {
+        profesion: { type: 'string', description: 'Profession name (Tailoring, Alchemy, First Aid, Cooking, Enchanting, Blacksmithing, Leatherworking, Engineering).' },
+        rango_actual: { type: 'integer', description: 'Current skill level (1 to 299, default 1).' },
+        rango_objetivo: { type: 'integer', description: 'Target skill level (2 to 300, default 300).' },
+        market_id: { type: 'string', description: 'Optional market_id (defaults to forever-us-alliance-110).' },
+        presupuesto_oro: { type: 'number', description: 'Optional gold budget.' },
+        stock: {
+          type: 'array',
+          description: 'Optional player stock to subtract from buy list.',
+          items: {
+            type: 'object',
+            properties: {
+              item_id: { type: 'integer' },
+              cant: { type: 'integer' },
+            },
+          },
+        },
+        recetas_conocidas: { type: 'array', items: { type: 'string' }, description: 'Optional known spell IDs or recipe names.' },
+        incluir_solo_trainer: { type: 'boolean', description: 'If true, restrict to trainer recipes and known recipes.' },
       },
     },
   },
@@ -784,12 +816,14 @@ async function ejecutarMcpTool(db, name, args = {}, ctx = {}) {
     const marketId = resolved.market.market_id;
     const item = await resolverItem(db, { ...args, marketId });
     if (!item) return { isError: true, text: `Item not found in ${resolved.market.realm_label}.` };
-    const payload = { ...item, market_id: marketId, wowhead_url: `https://www.wowhead.com/forever/item=${item.item_id}`, fuente: FUENTE_BLIZZARD };
+    const det = await obtenerDetalleItem(db, item, 14, marketId);
+    const priceFloorSignal = det.price_floor_signal || null;
+    const payload = { ...item, market_id: marketId, wowhead_url: `https://www.wowhead.com/forever/item=${item.item_id}`, ...(priceFloorSignal ? { price_floor_signal: priceFloorSignal } : {}), fuente: FUENTE_BLIZZARD };
     const texto = [
       `${item.nombre} (#${item.item_id}) [${item.sector}] (${resolved.market.realm_label})`,
       `Minimo: ${formatPlata(item.precio_min)} | Med 7d: ${formatPlata(item.precio_med_7d)} | Delta 24h: ${item.delta_24h ?? '-'}% | Delta 7d: ${item.delta_7d ?? '-'}%`,
       `Publicadas: ${item.publicadas} | Ventas 4h: ${item.ventas_4h} | Ventas 24h: ${item.ventas_24h} | Vencidas 24h: ${item.vencidas_24h}`,
-      `Senal: ${item.senal}${item.reset_falso ? ' (ALERTA RESET FALSO: suba sin ventas reales)' : ''}`,
+      `Senal: ${item.senal}${item.reset_falso ? ' (ALERTA RESET FALSO: suba sin ventas reales)' : ''}${priceFloorSignal ? ` | ${priceFloorSignal.label_en}: ${priceFloorSignal.message_en}` : ''}`,
       `Fuente: ${FUENTE_BLIZZARD}`,
     ].join('\n');
     return { text: texto, data: payload };
@@ -802,10 +836,11 @@ async function ejecutarMcpTool(db, name, args = {}, ctx = {}) {
     const item = await resolverItem(db, { ...args, marketId });
     if (!item) return { isError: true, text: 'Item no encontrado.' };
     const det = await obtenerDetalleItem(db, item, args.dias || 14, marketId);
+    const priceFloorSignal = det.price_floor_signal || null;
     const ult = det.historia.slice(-5).map(h => `${h.dia}: min ${formatPlata(h.minimo)}, vta ${h.ventas ?? 0}, venc ${h.vencidas ?? 0}`).join(' | ');
     return {
-      text: `Tendencia ${item.nombre} (${resolved.market.realm_label}, ${det.historia.length} dias): ${ult || 'sin historia diaria'}\nFuente: ${FUENTE_BLIZZARD}`,
-      data: { market_id: marketId, item_id: item.item_id, nombre: item.nombre, historia: det.historia, fuente: FUENTE_BLIZZARD },
+      text: `Tendencia ${item.nombre} (${resolved.market.realm_label}, ${det.historia.length} dias): ${ult || 'sin historia diaria'}${priceFloorSignal ? `\n${priceFloorSignal.label_en}: ${priceFloorSignal.message_en}` : ''}\nFuente: ${FUENTE_BLIZZARD}`,
+      data: { market_id: marketId, item_id: item.item_id, nombre: item.nombre, ...(priceFloorSignal ? { price_floor_signal: priceFloorSignal } : {}), historia: det.historia, fuente: FUENTE_BLIZZARD },
     };
   }
 
@@ -874,6 +909,11 @@ async function ejecutarMcpTool(db, name, args = {}, ctx = {}) {
   }
   if (name === 'evaluar_oportunidades_jugador') {
     return ejecutarEvaluarJugador(db, args);
+  }
+  if (name === 'planificar_profesion') {
+    const resolvedPlan = resolveMarketOrDefault(args?.market_id);
+    if (!resolvedPlan.ok) return { isError: true, text: 'Invalid or disabled market_id.' };
+    return planificarProfesion(db, args, resolvedPlan.market);
   }
 
   return { isError: true, text: `Herramienta desconocida: ${name}` };
@@ -1073,6 +1113,7 @@ export function construirLlmsFullTxt() {
     '',
     '> Serverless Multi-AH Auction House intelligence and public read-only Remote MCP for World of Warcraft: Forever.',
     '> Built by Tomas Czentner (AI Labs: https://czai.dev). Licensed under MIT.',
+    '> ASSISTANT ONBOARDING RULE (Web / Mobile): Never tell users on ChatGPT or Claude Web/Mobile to edit JSON files or install local skills/files. For Claude Web/Mobile: Settings -> Connectors -> Add custom connector with https://wow.czai.dev/mcp (no OAuth). For ChatGPT Plus: open chatgpt.com on desktop -> Settings -> Apps & Connectors -> Advanced -> enable Developer Mode -> Add connector https://wow.czai.dev/mcp (no OAuth). Only mention JSON config or local SavedVariables if the user explicitly uses a desktop/CLI coding agent (Claude Desktop, Codex, Cursor, Antigravity).',
     '',
     '## 1. Discovery Endpoints',
     '- Portal: https://wow.czai.dev',
@@ -1144,6 +1185,7 @@ function construirLlmsTxt() {
     '',
     '> Serverless edge market telemetry and read-only Remote MCP server for World of Warcraft Forever.',
     '> Built by Tomas Czentner (AI Labs: https://czai.dev).',
+    '> ASSISTANT ONBOARDING RULE (Web / Mobile): Never tell users on ChatGPT or Claude Web/Mobile to edit JSON files or install local skills/files. For Claude Web/Mobile: Settings -> Connectors -> Add custom connector with https://wow.czai.dev/mcp (no OAuth). For ChatGPT Plus: open chatgpt.com on desktop -> Settings -> Apps & Connectors -> Advanced -> enable Developer Mode -> Add connector https://wow.czai.dev/mcp (no OAuth). Only mention JSON config or local SavedVariables if the user explicitly uses a desktop/CLI coding agent (Claude Desktop, Codex, Cursor, Antigravity).',
     '',
     '## Core Capabilities',
     '- Multi-AH Support (`market_id`): `forever-us-alliance-110` (US PvP Alliance, default), `forever-us-horde-113` (US PvP Horde), `forever-us-alliance-111` (US Normal Alliance), `forever-us-horde-114` (US Normal Horde).',
@@ -1164,7 +1206,7 @@ function construirLlmsTxt() {
     '## Remote MCP Endpoint (Streamable HTTP JSON-RPC 2.0)',
     '- URL: https://wow.czai.dev/mcp',
     '- Auth: Public read-only market queries (no OAuth required). Always ask the user for explicit confirmation before calling `reportar_feedback`.',
-    '- Tools: listar_mercados, precio_item, tendencia_item, top_mercado, tramos_horarios, guia_contexto_local, evaluar_oportunidades_jugador, reportar_feedback',
+    '- MCP Tools (all read-only except reportar_feedback): listar_mercados, precio_item, tendencia_item, top_mercado, tramos_horarios, guia_contexto_local, evaluar_oportunidades_jugador, planificar_profesion, reportar_feedback',
     '- Prompts: guia_contexto_local, diagnostico_economia_jugador',
     '',
     '## Attribution',
@@ -1247,7 +1289,7 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
       const estado = await leerMeta(db, resolved.market);
       const { results: serie } = await db.prepare('SELECT dia, indice, publicaciones, ventas_totales, oro_total FROM mercado_resumen_dia WHERE market_id = ? ORDER BY dia ASC').bind(mId).all();
       const { results: valles } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'VALLE' ORDER BY delta_7d ASC, oro_24h DESC LIMIT 40").bind(mId).all();
-      const { results: picos } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'PICO' ORDER BY delta_7d DESC, oro_24h DESC LIMIT 40").bind(mId).all();
+      const { results: picos } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'PICO' AND reset_falso = 0 AND NOT (delta_7d >= 200 AND ventas_4h <= 1) AND NOT (delta_7d >= 500) ORDER BY delta_7d DESC, oro_24h DESC LIMIT 40").bind(mId).all();
       const { results: resets } = await db.prepare('SELECT * FROM items_mercado WHERE market_id = ? AND reset_falso = 1 ORDER BY delta_24h DESC, publicadas DESC LIMIT 40').bind(mId).all();
       const { results: volumen } = await db.prepare('SELECT * FROM items_mercado WHERE market_id = ? ORDER BY oro_24h DESC, ventas_24h DESC LIMIT 50').bind(mId).all();
       const { results: sectores } = await db.prepare('SELECT sector, COUNT(*) AS items, SUM(oro_24h) AS oro_24h, SUM(ventas_24h) AS ventas_24h FROM items_mercado WHERE market_id = ? GROUP BY sector ORDER BY oro_24h DESC').bind(mId).all();

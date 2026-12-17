@@ -105,6 +105,8 @@ export function generarSqlDesdeFoto(fotoCompacta, { marketId = null } = {}) {
 
   const iso = new Date(tRound * 1000).toISOString();
   const diaIso = iso.slice(0, 10);
+  const bloqueIdx = Math.floor(((new Date(tRound * 1000).getUTCHours() + 21) % 24) / 3);
+  const bloqueInit = JSON.stringify(Array.from({ length: 8 }, (_, idx) => (idx === bloqueIdx ? 1 : 0)));
   const stmts = [
     `INSERT OR REPLACE INTO meta_estado (market_id, clave, valor) VALUES ('${mId}', 'casa', '${Math.round(casa)}');`,
     `INSERT OR REPLACE INTO meta_estado (market_id, clave, valor) VALUES ('${mId}', 'ultima_foto_t', '${tRound}');`,
@@ -131,9 +133,45 @@ export function generarSqlDesdeFoto(fotoCompacta, { marketId = null } = {}) {
       + `precio_min = excluded.precio_min, `
       + `publicadas = excluded.publicadas, `
       + `delta_7d = CASE WHEN items_mercado.precio_med_7d > 0 THEN ROUND(((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d, 2) ELSE items_mercado.delta_7d END, `
-      + `senal = CASE WHEN items_mercado.reset_falso = 1 THEN 'RESET_FALSO' WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) <= -15 AND items_mercado.ventas_24h >= 3 THEN 'VALLE' WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 15 AND items_mercado.ventas_24h >= 3 THEN 'PICO' ELSE 'ESTABLE' END, `
+      + `reset_falso = CASE `
+      + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 500 THEN 1 `
+      + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 200 AND items_mercado.ventas_4h <= 1 THEN 1 `
+      + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) < 80 THEN 0 `
+      + `ELSE items_mercado.reset_falso END, `
+      + `senal = CASE `
+      + `WHEN (items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 500) THEN 'RESET_FALSO' `
+      + `WHEN (items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 200 AND items_mercado.ventas_4h <= 1) THEN 'RESET_FALSO' `
+      + `WHEN (CASE WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) < 80 THEN 0 ELSE items_mercado.reset_falso END) = 1 THEN 'RESET_FALSO' `
+      + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) <= -15 AND items_mercado.ventas_24h >= 3 THEN 'VALLE' `
+      + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 15 AND items_mercado.ventas_24h >= 3 THEN 'PICO' `
+      + `ELSE 'ESTABLE' END, `
       + `actualizado_t = excluded.actualizado_t `
       + `WHERE items_mercado.actualizado_t <= excluded.actualizado_t;`
+    );
+  }
+
+  // Poblar item_historia_dia.bloques_min para los items mas activos (top 1500 por publicadas) para mantener 3h blocks vivos sin inflar filas D1
+  const topBloques = [...porItem.entries()]
+    .filter(([, agg]) => agg.pub >= 3)
+    .sort((a, b) => b[1].pub - a[1].pub)
+    .slice(0, 1500);
+  for (const [itemId, agg] of topBloques) {
+    const idRound = Math.round(itemId);
+    const minRound = Math.round(agg.min);
+    const pubRound = Math.round(agg.pub);
+    const initArr = bloqueInit.replace('1', String(minRound));
+    stmts.push(
+      `INSERT INTO item_historia_dia (market_id, item_id, dia, normal, minimo, maximo_min, apertura, cierre, publicadas, ventas, vencidas, oro_ventas, bloques_min, bloques_ventas) `
+      + `VALUES ('${mId}', ${idRound}, '${diaIso}', ${minRound}, ${minRound}, ${minRound}, ${minRound}, ${minRound}, ${pubRound}, 0, 0, 0, '${initArr}', '[0,0,0,0,0,0,0,0]') `
+      + `ON CONFLICT(market_id, item_id, dia) DO UPDATE SET `
+      + `minimo = MIN(COALESCE(item_historia_dia.minimo, excluded.minimo), excluded.minimo), `
+      + `maximo_min = MAX(COALESCE(item_historia_dia.maximo_min, excluded.maximo_min), excluded.maximo_min), `
+      + `cierre = excluded.cierre, `
+      + `publicadas = excluded.publicadas, `
+      + `bloques_min = json_set(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]', `
+      + `CASE WHEN CAST(json_extract(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]') AS INTEGER) > 0 `
+      + `THEN MIN(CAST(json_extract(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]') AS INTEGER), excluded.minimo) `
+      + `ELSE excluded.minimo END);`
     );
   }
 

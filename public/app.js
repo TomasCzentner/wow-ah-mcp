@@ -51,10 +51,10 @@ const COPY = {
     },
     topOf: (shown, total) => `Top ${shown} of ${total} items trading below their 7-day median with active sales.`,
     filteredDesc: 'Filtered results across all tracked items in this auction house.',
-    th: { item: 'Item', sector: 'Category', min: 'Min', med: '7d Med', d24: '24h %', d7: '7d %', vta: 'Sales 4h / 24h', state: 'Signal' },
+    th: { item: 'Item', sector: 'Category', min: 'Min', med: '7-Day Avg', d24: '24h %', d7: '7d %', vta: 'Sold (4h / 24h)', state: 'Status' },
     signals: {
-      VALLE: { label: 'Dip', title: 'Below 7d median with active sales' },
-      PICO: { label: 'Peak', title: 'Above 7d median with active sales' },
+      VALLE: { label: 'Good Buy', title: 'Trading below 7-day typical price with active sales' },
+      PICO: { label: 'High Demand', title: 'Trading above 7-day typical price with confirmed sales' },
       RESET_FALSO: { label: 'Fake Reset', title: 'Price spike without real 4h/24h sales' },
       ESTABLE: { label: 'Stable', title: 'Inside normal weekly price range' },
     },
@@ -69,7 +69,7 @@ const COPY = {
     gHowItems: [
       '<strong>Real sales vs expirations:</strong> consecutive hourly Blizzard API snapshots track disappearing auctions to estimate real sales separately from expired listings.',
       '<strong>Fake Reset detector:</strong> flags sharp minimum price spikes (+35% in 24h or +45% vs 7d median) when recent sales are near zero, so you avoid overpriced traps.',
-      '<strong>3-hour intraday blocks:</strong> aggregates median minimums and sales by 3h blocks plus Weekday 4d vs Weekend 3d patterns.',
+      '<strong>Price by time of day:</strong> tracks typical lowest prices and sales across 3-hour blocks and compares Weekdays (Mon-Thu) vs Weekend (Fri-Sun).',
       '<strong>Multi-AH coverage:</strong> switch between US PvP and US Normal Alliance/Horde houses via the top selector, GET /api/markets, or the listar_mercados MCP tool.',
     ],
     gMcpTitle: '2. Connect Remote MCP in 60 Seconds',
@@ -89,21 +89,35 @@ const COPY = {
     dlgHistLoading: 'Loading item history...',
     dlgPublished: 'Listed now',
     dlgWarnReset: 'FAKE RESET ALERT: minimum price jumped sharply without recent sales support.',
-    dlgMin: 'Current min',
-    dlgMed: '7d median',
-    dlgSales: 'Sales 4h / 24h',
-    dlgWindows: 'Best buy / sell window',
-    dlgWeek: 'Weekday 4d vs Weekend 3d',
-    dlgBlocksTitle: '3-hour intraday blocks',
-    dlgBlockCol: '3h Block',
-    dlgBlockMin: 'Median min',
-    dlgBlockSales: 'Accum. sales',
+    dlgMin: 'Lowest price now',
+    dlgMed: '7-day typical price',
+    dlgMedHint: 'Median lowest price over the last 7 days.',
+    dlgMinHint: 'Cheapest active buyout right now.',
+    dlgSales: 'Real sales (24h)',
+    dlgSalesSub: n4 => `${n4} sold in last 4h (excludes expired)`,
+    dlgWindows: 'Best hours to buy & sell',
+    dlgBuyLbl: 'Cheapest hours',
+    dlgSellLbl: 'Peak sell hours',
+    dlgWeek: 'Weekdays vs Weekend',
+    dlgWeekdayLbl: 'Mon - Thu',
+    dlgWeekendLbl: 'Fri - Sun',
+    dlgBlocksTitle: 'Price & sales by time of day',
+    dlgBlocksSub: 'Typical lowest price and units sold across 3-hour windows (highlights best buy/sell hours).',
+    dlgBlockCol: 'Time of day',
+    dlgBlockMin: 'Typical lowest price',
+    dlgBlockSales: 'Units sold',
+    dlgBlocksAccumulating: 'Collecting hourly 3-hour intraday data for this item...',
+    powerModeSummary: 'Optional Power Mode: In-Game Companion Addon (Coming in Phase 2B)',
+    powerModeBody: 'No addon is required to use wow.czai.dev or the Remote MCP. For players who want an in-game checklist, an optional open-source MIT companion addon (WowAhCompanion) is in preparation with 1:1 click-assist for Auction House searches, Vendor quantity prep, and Profession recipe selection (zero automation, 100% Blizzard ToS compliant).',
     clientNotes: {
-      chatgpt: 'ChatGPT Connectors / Developer Mode: add a new MCP connector with URL https://wow.czai.dev/mcp (no OAuth required).',
-      claude: 'Claude Desktop / Claude Web: add this server to claude_desktop_config.json or Custom Connectors.',
+      chatgpt: 'ChatGPT Plus: open chatgpt.com on desktop -> Settings -> Apps & Connectors -> Advanced -> enable Developer Mode, then add https://wow.czai.dev/mcp (no OAuth). Note: ChatGPT mobile/chat may tell you MCP is Business-only unless Developer Mode is enabled on web first. On ChatGPT Free, use wow.czai.dev directly or Claude Web/Mobile.',
+      'claude-web': 'Claude Web & Mobile: open Settings -> Connectors -> Add custom connector with https://wow.czai.dev/mcp (no OAuth). Zero PC, zero JSON, zero downloads.',
+      claude: 'Claude Desktop (optional local JSON): add this server to claude_desktop_config.json.',
       codex: 'Codex CLI / Cursor / VS Code: add the HTTP MCP server URL to your mcp.json config.',
       antigravity: 'Antigravity: register the remote HTTP MCP server and pair it with the portable wow-ah-copilot skill.',
     },
+    gNoinstallTitle: 'Web & Mobile: Zero downloads, zero JSON',
+    gNoinstallBody: 'On Claude (Web & Mobile) or ChatGPT Plus (Developer Mode on web), paste the URL below into Connectors. No PC, no JSON file, and no skill installation required.',
     localPrompt: 'Use the wow-forever-ah MCP at https://wow.czai.dev/mcp.\n1) Call listar_mercados and match my region/faction.\n2) Call guia_contexto_local for my OS to read SavedVariables strictly read-only.\n3) Call evaluar_oportunidades_jugador with my professions, gold budget, and stock.',
     gTosTitle: 'Blizzard ToS & Privacy Guarantee',
     gTosBody: 'Remote MCP reads public Blizzard Game Data API snapshots only (no Battle.net login, no OAuth). Local SavedVariables integration reads passive addon .lua files under WTF/Account/.../SavedVariables/ strictly read-only, with zero memory injection, automation, or game-file edits.',
@@ -162,10 +176,10 @@ const COPY = {
     },
     topOf: (shown, total) => `Top ${shown} de ${total} \u00edtems debajo de su mediana semanal con demanda activa.`,
     filteredDesc: 'Resultados filtrados sobre todo el mercado monitoreado.',
-    th: { item: '\u00cdtem', sector: 'Sector', min: 'M\u00ednimo', med: 'Med 7d', d24: '24h %', d7: '7d %', vta: 'Vta 4h / 24h', state: 'Estado' },
+    th: { item: '\u00cdtem', sector: 'Categor\u00eda', min: 'M\u00ednimo', med: 'T\u00edpico 7d', d24: '24h %', d7: '7d %', vta: 'Vendidas (4h / 24h)', state: 'Estado' },
     signals: {
-      VALLE: { label: 'En baja', title: 'Debajo de su mediana 7d con ventas activas' },
-      PICO: { label: 'En alza', title: 'Arriba de su mediana 7d con ventas activas' },
+      VALLE: { label: 'Oportunidad', title: 'Debajo de su precio t\u00edpico de 7 d\u00edas con ventas reales' },
+      PICO: { label: 'En alza', title: 'Arriba de su precio t\u00edpico de 7 d\u00edas con ventas reales' },
       RESET_FALSO: { label: 'Reset falso', title: 'Suba fuerte sin ventas reales en 4h/24h' },
       ESTABLE: { label: 'Estable', title: 'Dentro de su rango semanal habitual' },
     },
@@ -180,7 +194,7 @@ const COPY = {
     gHowItems: [
       '<strong>Ventas reales vs vencimientos:</strong> fotos horarias consecutivas de la API de Blizzard miden salidas reales separ\u00e1ndolas de subastas vencidas.',
       '<strong>Detector de Reset falso:</strong> alerta subas bruscas (+35% en 24h o +45% vs mediana 7d) cuando las ventas recientes son casi nulas.',
-      '<strong>Tramos horarios de 3h:</strong> agrupa m\u00ednimos medianos y ventas en bloques de 3 horas m\u00e1s comparativa Semana 4d vs Finde 3d.',
+      '<strong>Precios por franja horaria:</strong> agrupa precios m\u00ednimos t\u00edpicos y ventas por bloque de 3 horas y compara Semana (Lun a Jue) vs Fin de semana (Vie a Dom).',
       '<strong>Soporte Multi-AH:</strong> cambi\u00e1 entre casas US PvP y US Normal Alianza/Horda desde el selector superior, GET /api/markets o la tool listar_mercados.',
     ],
     gMcpTitle: '2. Conectar Remote MCP en 60 segundos',
@@ -200,21 +214,35 @@ const COPY = {
     dlgHistLoading: 'Consultando historia del \u00edtem...',
     dlgPublished: 'Publicadas ahora',
     dlgWarnReset: 'ALERTA DE RESET FALSO: el m\u00ednimo subi\u00f3 fuerte sin respaldo de ventas recientes.',
-    dlgMin: 'M\u00ednimo actual',
-    dlgMed: 'Mediana 7d',
-    dlgSales: 'Ventas 4h / 24h',
-    dlgWindows: 'Mejor compra / venta',
-    dlgWeek: 'Semana 4d vs Finde 3d',
-    dlgBlocksTitle: 'Tramos horarios de 3h',
-    dlgBlockCol: 'Bloque 3h',
-    dlgBlockMin: 'M\u00ednimo mediano',
-    dlgBlockSales: 'Ventas acum.',
+    dlgMin: 'Precio m\u00e1s bajo ahora',
+    dlgMed: 'Precio t\u00edpico (7 d\u00edas)',
+    dlgMedHint: 'Mediana del precio m\u00ednimo en los \u00faltimos 7 d\u00edas.',
+    dlgMinHint: 'Compra directa m\u00e1s barata en este momento.',
+    dlgSales: 'Ventas reales (24h)',
+    dlgSalesSub: n4 => `${n4} vendidas en \u00faltimas 4h (sin vencidas)`,
+    dlgWindows: 'Mejores horarios para operar',
+    dlgBuyLbl: 'M\u00e1s barato comprar',
+    dlgSellLbl: 'Mejor hora vender',
+    dlgWeek: 'Semana vs Fin de semana',
+    dlgWeekdayLbl: 'Lun a Jue',
+    dlgWeekendLbl: 'Vie a Dom',
+    dlgBlocksTitle: 'Precio y ventas seg\u00fan la hora',
+    dlgBlocksSub: 'Precio m\u00ednimo t\u00edpico y unidades vendidas en franjas de 3 horas (resalta mejor compra/venta).',
+    dlgBlockCol: 'Franja horaria',
+    dlgBlockMin: 'Precio m\u00ednimo t\u00edpico',
+    dlgBlockSales: 'Unidades vendidas',
+    dlgBlocksAccumulating: 'Acumulando datos horarios de 3 horas para este \u00edtem...',
+    powerModeSummary: 'Modo Avanzado Opcional: Addon Compa\u00f1ero en el Juego (Pr\u00f3ximamente en Fase 2B)',
+    powerModeBody: 'No hace falta ning\u00fan addon para usar wow.czai.dev ni el Remote MCP. Para quienes quieran checklist in-game, estamos preparando un addon MIT opcional (WowAhCompanion) con asistencia 1:1 por clic humano en Subasta, Vendedor NPC y Profesi\u00f3n (cero automatizaci\u00f3n, 100% compatible con ToS de Blizzard).',
     clientNotes: {
-      chatgpt: 'ChatGPT Connectors / Developer Mode: agreg\u00e1 un conector MCP con la URL https://wow.czai.dev/mcp (sin OAuth).',
-      claude: 'Claude Desktop / Claude Web: agreg\u00e1 este servidor en claude_desktop_config.json o Custom Connectors.',
+      chatgpt: 'ChatGPT Plus: entr\u00e1 a chatgpt.com desde PC -> Settings -> Apps & Connectors -> Advanced -> activ\u00e1 Developer Mode y agreg\u00e1 https://wow.czai.dev/mcp (sin OAuth). Nota: la app m\u00f3vil suele decir que MCP es solo Business/Enterprise si no activaste Developer Mode antes en la web. En ChatGPT Free us\u00e1 wow.czai.dev directo o Claude Web/Mobile.',
+      'claude-web': 'Claude Web y M\u00f3vil: abr\u00ed Settings -> Connectors -> Add custom connector con https://wow.czai.dev/mcp (sin OAuth). Cero PC, cero JSON, cero descargas.',
+      claude: 'Claude Desktop (JSON opcional en PC): agreg\u00e1 este servidor en claude_desktop_config.json.',
       codex: 'Codex CLI / Cursor / VS Code: agreg\u00e1 el servidor HTTP MCP en tu archivo mcp.json.',
       antigravity: 'Antigravity: registr\u00e1 el servidor HTTP remoto y combinalo con la skill portable wow-ah-copilot.',
     },
+    gNoinstallTitle: 'Web y M\u00f3vil: Cero descargas, cero JSON',
+    gNoinstallBody: 'En Claude (Web y M\u00f3vil) o ChatGPT Plus (Developer Mode en web), peg\u00e1 la URL de abajo en Connectors. No hace falta PC, archivo JSON ni instalar ninguna skill.',
     localPrompt: 'Usa el MCP wow-forever-ah en https://wow.czai.dev/mcp.\n1) Llama a listar_mercados seg\u00fan mi regi\u00f3n y facci\u00f3n.\n2) Llama a guia_contexto_local para mi sistema y lee SavedVariables en solo lectura.\n3) Llama a evaluar_oportunidades_jugador con mis profesiones, presupuesto y stock.',
     gTosTitle: 'Garant\u00eda de ToS Blizzard y Privacidad',
     gTosBody: 'El Remote MCP consulta \u00fanicamente fotos p\u00fablicas de la API Game Data de Blizzard (sin login de Battle.net ni OAuth). La integraci\u00f3n local lee solo archivos .lua pasivos en WTF/Account/.../SavedVariables/ en modo solo lectura, sin inyecci\u00f3n, automatizaci\u00f3n ni edici\u00f3n del juego.',
@@ -224,24 +252,24 @@ const COPY = {
     wtSub: 'Segu\u00ed estos cuatro pasos visuales para leer el radar del mercado y conectar tu asistente IA de forma segura.',
     wtSteps: [
       {
-        src: '/assets/walkthrough/01-how-radar-works.png',
+        src: '/assets/walkthrough/01-how-radar-works-es.png',
         title: 'Vista general: Leer el Radar del Mercado',
         desc: 'Eleg\u00ed tu casa de subastas arriba, mir\u00e1 el volumen de oro en 24h y los valles reales, y filtr\u00e1 los Fake Resets donde suben el precio con 0 o 1 venta.',
       },
       {
-        src: '/assets/walkthrough/02-step1-connect-mcp.png',
+        src: '/assets/walkthrough/02-step1-connect-mcp-es.png',
         title: 'Paso 1: Conect\u00e1 tu IA en 60 segundos',
         desc: 'Eleg\u00ed ChatGPT, Claude, Codex/Cursor o Antigravity, copi\u00e1 la URL de solo lectura y pegala una vez. Sin login de Battle.net ni OAuth.',
       },
       {
-        src: '/assets/walkthrough/03-step2-house-and-context.png',
+        src: '/assets/walkthrough/03-step2-house-and-context-es.png',
         title: 'Paso 2: Enlaz\u00e1 tu casa y personaje sin riesgo',
         desc: 'Tu IA identifica tu reino y facci\u00f3n con listar_mercados y cruza tus SavedVariables locales en solo lectura (o 4 datos por chat).',
       },
       {
-        src: '/assets/walkthrough/04-step3-spot-real-deal.png',
-        title: 'Paso 3: Valid\u00e1 ventas reales y tramos de 3h',
-        desc: 'Abr\u00ed cualquier \u00edtem para comparar el precio de hoy contra la mediana de 7 d\u00edas, confirmar ventas reales tras el 5% del AH y ver los mejores tramos de 3 horas.',
+        src: '/assets/walkthrough/04-step3-spot-real-deal-es.png',
+        title: 'Paso 3: Valid\u00e1 ventas reales y franjas de 3h',
+        desc: 'Abr\u00ed cualquier \u00edtem para comparar el precio de hoy contra el valor t\u00edpico de 7 d\u00edas, confirmar ventas reales tras el 5% del AH y ver los mejores horarios.',
       },
     ],
   },
@@ -265,7 +293,8 @@ function sectorLabel(sec) {
 }
 
 const CLIENT_SNIPPETS = {
-  chatgpt: 'Connector URL: https://wow.czai.dev/mcp\nAuth: None (Public read-only MCP)',
+  chatgpt: '1. Open chatgpt.com (desktop) -> Settings -> Apps & Connectors -> Advanced -> Developer Mode\n2. Add Custom Connector:\n   URL: https://wow.czai.dev/mcp\n   Auth: None (Public read-only MCP)',
+  'claude-web': 'Connector URL: https://wow.czai.dev/mcp\nAuth: None (Works on Claude Web & Mobile, zero JSON required)',
   claude: '{\n  "mcpServers": {\n    "wow-forever-ah": {\n      "type": "http",\n      "url": "https://wow.czai.dev/mcp"\n    }\n  }\n}',
   codex: '{\n  "mcpServers": {\n    "wow-forever-ah": {\n      "url": "https://wow.czai.dev/mcp"\n    }\n  }\n}',
   antigravity: '{\n  "mcpServers": {\n    "wow-forever-ah": {\n      "serverUrl": "https://wow.czai.dev/mcp"\n    }\n  }\n}',
@@ -473,6 +502,10 @@ function applyLanguageStatic() {
   document.getElementById('local-prompt-code').textContent = c.localPrompt;
   document.getElementById('g-tos-title').textContent = c.gTosTitle;
   document.getElementById('g-tos-body').textContent = c.gTosBody;
+  document.getElementById('g-noinstall-title').textContent = c.gNoinstallTitle;
+  document.getElementById('g-noinstall-body').textContent = c.gNoinstallBody;
+  document.getElementById('power-mode-summary').textContent = c.powerModeSummary;
+  document.getElementById('power-mode-body').textContent = c.powerModeBody;
   document.getElementById('footer-api').textContent = c.footerApi;
   document.getElementById('footer-ret').textContent = c.footerRet;
   document.getElementById('wt-dlg-close').textContent = c.closeBtn;
@@ -730,14 +763,22 @@ async function actualizarVista() {
   renderRows(map[state.tab] || []);
 }
 
+function formatTramoLabel(tramo) {
+  const m = String(tramo || '').match(/^(\d{1,2})-(\d{1,2})$/);
+  if (!m) return tramo || '-';
+  return `${m[1].padStart(2, '0')}:00 - ${m[2].padStart(2, '0')}:00`;
+}
+
 async function abrirFicha(itemId) {
   const c = t();
   const dlg = document.getElementById('item-dialog');
   const title = document.getElementById('dlg-item-title');
+  const sigHost = document.getElementById('dlg-item-sig');
   const sub = document.getElementById('dlg-item-sub');
   const body = document.getElementById('dlg-body');
   const wh = document.getElementById('dlg-wowhead');
   title.textContent = c.dlgLoading;
+  sigHost.replaceChildren();
   body.replaceChildren(el('p', 'muted', c.dlgHistLoading));
   dlg.showModal();
 
@@ -746,6 +787,11 @@ async function abrirFicha(itemId) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const it = await res.json();
     title.textContent = `${it.nombre} (#${it.item_id})`;
+    const sigKey = it.reset_falso ? 'RESET_FALSO' : (it.senal || 'ESTABLE');
+    const sigUi = c.signals[sigKey] || { label: sigKey, title: '' };
+    const pill = el('span', `sig-pill sig-${sigKey}`, sigUi.label);
+    pill.title = sigUi.title;
+    sigHost.replaceChildren(pill);
     sub.textContent = `${sectorLabel(it.sector)} · ${c.dlgPublished}: ${it.publicadas}`;
     wh.href = typeof it.wowhead_url === 'string' && it.wowhead_url.startsWith('https://www.wowhead.com/')
       ? it.wowhead_url
@@ -754,48 +800,84 @@ async function abrirFicha(itemId) {
     const frag = [];
     if (it.reset_falso) frag.push(el('div', 'warn-banner', c.dlgWarnReset));
 
-    const grid = el('div', 'detail-grid');
-    const makeKpi = (lbl, valNode) => {
-      const box = el('div', 'kpi');
+    const makeCard = (lbl, valNode, hintText = '') => {
+      const box = el('div', 'detail-card');
       box.append(el('span', 'kpi-label', lbl), valNode);
+      if (hintText) box.appendChild(el('span', 'kpi-hint', hintText));
       return box;
     };
+    const makeRow = (lbl, valNode) => {
+      const r = el('div', 'detail-row');
+      r.append(el('span', 'detail-row-lbl', lbl), valNode);
+      return r;
+    };
+
     const stMin = document.createElement('strong');
     stMin.appendChild(moneyNode(it.precio_min));
     const stMed = document.createElement('strong');
     stMed.appendChild(moneyNode(it.precio_med_7d));
-    const stWeek = document.createElement('strong');
-    stWeek.append(moneyNode(it.sem4d_med), document.createTextNode(' / '), moneyNode(it.fin3d_med));
-    grid.append(
-      makeKpi(c.dlgMin, stMin),
-      makeKpi(c.dlgMed, stMed),
-      makeKpi(c.dlgSales, el('strong', 'mono-num', `${it.ventas_4h} / ${it.ventas_24h}`)),
-      makeKpi(c.dlgWindows, el('strong', 'mono-num', `${it.mejor_compra_bloque || '-'} / ${it.mejor_venta_bloque || '-'}`)),
-      makeKpi(c.dlgWeek, stWeek)
+
+    const primaryGrid = el('div', 'detail-primary');
+    primaryGrid.append(
+      makeCard(c.dlgMin, stMin, c.dlgMinHint),
+      makeCard(c.dlgMed, stMed, c.dlgMedHint),
+      makeCard(
+        c.dlgSales,
+        el('strong', 'mono-num', String(it.ventas_24h ?? 0)),
+        c.dlgSalesSub(it.ventas_4h ?? 0)
+      )
     );
-    frag.push(grid);
+    frag.push(primaryGrid);
+
+    const winRows = el('div', 'detail-rows');
+    winRows.append(
+      makeRow(c.dlgBuyLbl, el('span', 'detail-row-val', formatTramoLabel(it.mejor_compra_bloque))),
+      makeRow(c.dlgSellLbl, el('span', 'detail-row-val', formatTramoLabel(it.mejor_venta_bloque)))
+    );
+
+    const wkVal1 = el('span', 'detail-row-val');
+    wkVal1.appendChild(moneyNode(it.sem4d_med));
+    const wkVal2 = el('span', 'detail-row-val');
+    wkVal2.appendChild(moneyNode(it.fin3d_med));
+    const wkRows = el('div', 'detail-rows');
+    wkRows.append(makeRow(c.dlgWeekdayLbl, wkVal1), makeRow(c.dlgWeekendLbl, wkVal2));
+
+    const secondaryGrid = el('div', 'detail-secondary');
+    secondaryGrid.append(
+      makeCard(c.dlgWindows, winRows),
+      makeCard(c.dlgWeek, wkRows)
+    );
+    frag.push(secondaryGrid);
 
     const bloques = it.bloques_3h || [];
     if (bloques.length) {
       const blkWrap = document.createElement('div');
       blkWrap.appendChild(el('h3', '', c.dlgBlocksTitle));
-      const tblWrap = el('div', 'table-wrapper');
-      const tbl = document.createElement('table');
-      const thead = document.createElement('thead');
-      const htr = document.createElement('tr');
-      htr.append(el('th', '', c.dlgBlockCol), el('th', 'num-col', c.dlgBlockMin), el('th', 'num-col', c.dlgBlockSales));
-      thead.appendChild(htr);
-      const bBody = document.createElement('tbody');
-      for (const b of bloques) {
-        const btr = document.createElement('tr');
-        const tdM = el('td', 'num-col');
-        tdM.appendChild(moneyNode(b.precio_min_med));
-        btr.append(el('td', '', b.tramo), tdM, el('td', 'num-col mono-num', b.ventas_acum));
-        bBody.appendChild(btr);
+      blkWrap.appendChild(el('p', 'blk-sub', c.dlgBlocksSub));
+      const allEmpty = bloques.every(b => b.precio_min_med == null && Number(b.ventas_acum || 0) === 0);
+      if (allEmpty) {
+        blkWrap.appendChild(el('p', 'muted', c.dlgBlocksAccumulating));
+      } else {
+        const tblWrap = el('div', 'table-wrapper');
+        const tbl = document.createElement('table');
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        htr.append(el('th', '', c.dlgBlockCol), el('th', 'num-col', c.dlgBlockMin), el('th', 'num-col', c.dlgBlockSales));
+        thead.appendChild(htr);
+        const bBody = document.createElement('tbody');
+        for (const b of bloques) {
+          const btr = document.createElement('tr');
+          if (it.mejor_compra_bloque && b.tramo === it.mejor_compra_bloque) btr.classList.add('blk-buy');
+          else if (it.mejor_venta_bloque && b.tramo === it.mejor_venta_bloque) btr.classList.add('blk-sell');
+          const tdM = el('td', 'num-col');
+          tdM.appendChild(moneyNode(b.precio_min_med));
+          btr.append(el('td', '', formatTramoLabel(b.tramo)), tdM, el('td', 'num-col mono-num', b.ventas_acum));
+          bBody.appendChild(btr);
+        }
+        tbl.append(thead, bBody);
+        tblWrap.appendChild(tbl);
+        blkWrap.appendChild(tblWrap);
       }
-      tbl.append(thead, bBody);
-      tblWrap.appendChild(tbl);
-      blkWrap.appendChild(tblWrap);
       frag.push(blkWrap);
     }
     body.replaceChildren(...frag);
@@ -940,6 +1022,18 @@ document.getElementById('btn-copy-prompt').addEventListener('click', async () =>
 
 document.getElementById('dlg-close').addEventListener('click', () => document.getElementById('item-dialog').close());
 document.getElementById('wt-dlg-close').addEventListener('click', () => document.getElementById('walkthrough-dialog').close());
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  ['item-dialog', 'walkthrough-dialog'].forEach(id => {
+    const dlg = document.getElementById(id);
+    if (!dlg) return;
+    dlg.addEventListener('click', ev => {
+      if (ev.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      const inside = r.top <= ev.clientY && ev.clientY <= r.top + r.height && r.left <= ev.clientX && ev.clientX <= r.left + r.width;
+      if (!inside) dlg.close();
+    });
+  });
+}
 document.getElementById('btn-theme').addEventListener('click', () => {
   const root = document.documentElement;
   const cur = root.getAttribute('data-theme');
