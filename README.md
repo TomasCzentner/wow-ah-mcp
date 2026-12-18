@@ -8,6 +8,7 @@
 I built **wow-ah-mcp** as a serverless **Cloudflare Workers + D1 (delta-only)** market radar and **Remote MCP (`Streamable HTTP 2025-03-26`)** for World of Warcraft Forever, combining **Dual UX/AX (`/llms.txt` + `AGENTS.md`)** with a **strict read-only local character context boundary**.
 
 - **Live Portal & Bilingual Guide (`EN | ES`):** [wow.czai.dev](https://wow.czai.dev) ([`#guia`](https://wow.czai.dev/#guia))
+- **Video Walkthrough (YouTube):** [WoW Forever AH + Remote MCP + WowAhCompanion](https://youtu.be/5FOSfxItKYY)
 - **Remote MCP Endpoint (no OAuth required):** `https://wow.czai.dev/mcp`
 - **MCP Server Card (SEP-2127):** [`https://wow.czai.dev/.well-known/mcp/server-card.json`](https://wow.czai.dev/.well-known/mcp/server-card.json)
 - **Agent Discovery Manifests:** [`llms.txt`](https://wow.czai.dev/llms.txt) · [`llms-full.txt`](https://wow.czai.dev/llms-full.txt)
@@ -18,7 +19,7 @@ I built **wow-ah-mcp** as a serverless **Cloudflare Workers + D1 (delta-only)** 
 ## Engineering Highlights
 
 - **Delta-only D1 ingestion pipeline:** hourly official Blizzard Game Data API snapshots compute exact price/stock deltas per `market_id` (`US PvP Alliance/Horde`, `US Normal Alliance/Horde`), keeping writes lean and automatically purging data older than 30 days.
-- **Dual Human UI + Agent AX (`/llms.txt` + 8-tool Remote MCP):** serves a responsive dark-first web dashboard for players alongside a stateless JSON-RPC 2.0 MCP server and `/llms.txt` for autonomous agents.
+- **Dual Human UI + Agent AX (`/llms.txt` + 9-tool Remote MCP):** serves a responsive dark-first web dashboard for players alongside a stateless JSON-RPC 2.0 MCP server and `/llms.txt` for autonomous agents.
 - **Strict read-only privacy boundary (`player_context.v1`):** personal professions, gold budget, and bag/bank stock stay on the player's machine via portable `SKILL.md` instructions (`Auctionator`, `Baganator`, `Bagnon`, `BagBrother`, `WowMcp`), never uploaded to the cloud database.
 
 ```mermaid
@@ -26,7 +27,7 @@ flowchart LR
   B["Blizzard Game Data API (Hourly)"] -->|"Delta SQL per market_id"| D1[("Cloudflare D1 <= 30d")]
   D1 --> W["Cloudflare Worker (wow.czai.dev)"]
   W --> UI["Web UI (EN/ES) & /api/*"]
-  W --> AX["/llms.txt & /mcp (8 Tools)"]
+  W --> AX["/llms.txt & /mcp (9 Tools)"]
   L["Local SavedVariables (Read-Only Skill)"] -->|"player_context.v1"| AI["ChatGPT / Claude / Codex / Cursor / Antigravity"]
   AX <-->|"Streamable HTTP JSON-RPC 2.0"| AI
 ```

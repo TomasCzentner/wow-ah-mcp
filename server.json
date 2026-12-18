@@ -3,7 +3,7 @@
   "name": "io.github.TomasCzentner/wow-ah-mcp",
   "title": "WoW Forever Auction House MCP",
   "description": "Serverless Multi-AH market radar and public read-only Remote MCP for World of Warcraft Forever.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "repository": {
     "url": "https://github.com/TomasCzentner/wow-ah-mcp",
     "source": "github"

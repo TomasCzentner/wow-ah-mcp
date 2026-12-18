@@ -1,6 +1,6 @@
 {
   "name": "wow-ah-mcp",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Serverless Multi-AH WoW Forever market radar and public Remote MCP on Cloudflare Workers + D1.",
   "type": "module",
   "license": "MIT",

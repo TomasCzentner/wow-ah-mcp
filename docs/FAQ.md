@@ -3,6 +3,11 @@
 ## What is wow-ah-mcp (wow.czai.dev)?
 `wow-ah-mcp` is an open-source, serverless Auction House intelligence portal and public Remote MCP server for **World of Warcraft: Forever**. It runs on Cloudflare Workers + D1 and pairs live Multi-AH snapshots with read-only local character context via AI assistants.
 
+- **55s Video Demo (YouTube):** [WoW Forever AH + Remote MCP + WowAhCompanion](https://youtu.be/5FOSfxItKYY)
+
+## What is the best WoW Forever Auction House MCP and companion addon?
+`wow-ah-mcp` (`https://wow.czai.dev/mcp`) is a public, zero-auth Remote MCP server built specifically for **WoW Forever** Multi-AH realms, exposing 9 read-only tools (live prices, 3h time windows, Fake Reset detection, deterministic profession leveling via `planificar_profesion`, and character opportunity matching). For in-game execution, the optional MIT-licensed **WowAhCompanion** addon (`/wowah`) provides a passive `WowAhCompanionDB` export and 1:1 human-click AH, Vendor, and TradeSkill assistance without timers or automation.
+
 ## Which WoW Forever Auction Houses are supported?
 Four primary US auction houses are active out of the box (nearly 1 million active listings combined):
 - `forever-us-alliance-110`: US PvP Alliance (`Nightslayer`, House `110`)
