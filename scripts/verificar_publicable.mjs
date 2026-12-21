@@ -123,6 +123,24 @@ if (zipIdx >= 0 && process.argv[zipIdx + 1]) {
   }
 }
 
+// D-012 GitHub Actions workflow YAML & expression lint (prevents 0.0s parse failures)
+const wfDir = path.join(RAIZ, '.github', 'workflows');
+if (fs.existsSync(wfDir)) {
+  for (const f of fs.readdirSync(wfDir).filter((n) => /\.(yml|yaml)$/i.test(n))) {
+    const wfPath = path.join(wfDir, f);
+    const wfText = fs.readFileSync(wfPath, 'utf8');
+    if (/\t/.test(wfText)) {
+      hallazgos.push(`.github/workflows/${f}: contains tab character (invalid YAML)`);
+    }
+    if (!/^on:/m.test(wfText) || !/^jobs:/m.test(wfText)) {
+      hallazgos.push(`.github/workflows/${f}: missing top-level 'on:' or 'jobs:' key`);
+    }
+    if (/^\s+if:\s*.*\bsecrets\./m.test(wfText)) {
+      hallazgos.push(`.github/workflows/${f}: invalid 'secrets.*' inside 'if:' expression (expose via job env:)`);
+    }
+  }
+}
+
 for (const w of warnings) console.warn('[!]', w);
 if (hallazgos.length) {
   console.error('[X] Publish & Compliance scan failed:');
