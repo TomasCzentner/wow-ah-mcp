@@ -31,7 +31,7 @@ jobs:
           git add addon/WowAhCompanion/MarketData_*.lua
           git diff --cached --quiet || (git commit -m "chore(addon): daily MarketData refresh" && git push)
       - name: Upload to CurseForge / Wago (when secrets are set)
-        if: ${{ env.CF_API_KEY != '' || env.WAGO_API_TOKEN != '' }}
+        if: ${{ secrets.CF_API_KEY != '' || secrets.WAGO_API_TOKEN != '' }}
         uses: BigWigsMods/packager@v2
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}

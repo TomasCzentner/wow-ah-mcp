@@ -6,7 +6,7 @@
 ## Author: Tomas Czentner
 ## Version: 2.1.0
 ## X-Curse-Project-ID: 0
-## X-Wago-ID: 0
+## X-Wago-ID: b6m0A1NP
 ## SavedVariablesPerCharacter: WowAhCompanionDB
 
 MarketData_110.lua
