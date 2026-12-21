@@ -1,7 +1,6 @@
 // verificar_publicable.mjs -- Scans the package for secrets, PII, local paths, emojis, and CurseForge/Wago/Blizzard compliance.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -113,14 +112,35 @@ if (zipIdx >= 0 && process.argv[zipIdx + 1]) {
     const mb = fs.statSync(zipPath).size / (1024 * 1024);
     if (mb > 100) hallazgos.push(`Zip exceeds 100 MB CurseForge/Wago limit (${mb.toFixed(2)} MB)`);
     else if (mb > 10) warnings.push(`Zip exceeds 10 MB soft threshold (${mb.toFixed(2)} MB)`);
-    const out = execFileSync('py', ['-3.11', '-c', `import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); print("\\n".join(z.namelist()))`, zipPath], { encoding: 'utf8' });
-    for (const name of out.split(/\r?\n/).filter(Boolean)) {
+    const names = listarEntradasZip(zipPath);
+    for (const name of names) {
       const ext = path.extname(name).toLowerCase();
       if (FORBIDDEN_ADDON_EXTS.has(ext)) {
         hallazgos.push(`Zip contains forbidden file: ${name}`);
       }
     }
   }
+}
+
+function listarEntradasZip(zipPath) {
+  const buf = fs.readFileSync(zipPath);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error(`Invalid zip (EOCD not found): ${zipPath}`);
+  const total = buf.readUInt16LE(eocd + 10);
+  let pos = buf.readUInt32LE(eocd + 16);
+  const out = [];
+  for (let k = 0; k < total; k++) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) throw new Error(`Invalid zip CD header at ${pos}`);
+    const nLen = buf.readUInt16LE(pos + 28);
+    const eLen = buf.readUInt16LE(pos + 30);
+    const cLen = buf.readUInt16LE(pos + 32);
+    out.push(buf.subarray(pos + 46, pos + 46 + nLen).toString('utf8'));
+    pos += 46 + nLen + eLen + cLen;
+  }
+  return out;
 }
 
 // D-012 GitHub Actions workflow YAML & expression lint (prevents 0.0s parse failures)
