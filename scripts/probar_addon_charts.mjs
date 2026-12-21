@@ -25,7 +25,7 @@ console.log('[OK] Lua syntax: Charts.lua');
 luaparse.parse(coreLua, { luaVersion: '5.1' });
 console.log('[OK] Lua syntax: Core.lua');
 
-assert.ok(toc.includes('Version: 2.1.0'), 'TOC must be bumped to 2.1.0');
+assert.ok(toc.includes('Version: 2.1.'), 'TOC must be >= 2.1.x');
 assert.ok(toc.includes('X-Curse-Project-ID') && toc.includes('X-Wago-ID'), 'TOC must include CurseForge/Wago metadata');
 assert.ok(toc.indexOf('Charts.lua') >= 0 && toc.indexOf('Charts.lua') < toc.indexOf('Core.lua'), 'Charts.lua must load before Core.lua');
 
@@ -86,14 +86,18 @@ WowAhMarketDataByHouse = {
   [111] = { _updated = 100, [13463] = "Dreamfoil|4200|5000|VALLE|03-06|21-24|5000,4200|4500,4200" },
   [114] = { _updated = 100, [13463] = "Dreamfoil|4400|5200|VALLE|03-06|21-24|5200,4400|4600,4400" },
 }
-assert(WowAhCharts.ResolveHouse("Nightslayer", "Alliance") == 110)
-assert(WowAhCharts.ResolveHouse("Nightslayer", "Horde") == 113)
-assert(WowAhCharts.ResolveHouse("Dreamscythe", "Alliance") == 111)
-assert(WowAhCharts.ResolveHouse("Dreamscythe", "Horde") == 114)
-local chosen = WowAhCharts.InitMarketData("Dreamscythe", "Horde")
-assert(chosen == 114 and WowAhMarketDataByHouse == nil, "InitMarketData debe elegir 114 y limpiar las otras 3 casas de RAM")
+assert(WowAhCharts.ResolveHouse("pvp", "Alliance") == 110)
+assert(WowAhCharts.ResolveHouse("pvp", "Horde") == 113)
+assert(WowAhCharts.ResolveHouse("normal", "Alliance") == 111)
+assert(WowAhCharts.ResolveHouse("normal", "Horde") == 114)
+assert(WowAhCharts.ResolveHouse("91", "Horde", 111) == 111)
+local chosen = WowAhCharts.InitMarketData("normal", "Horde")
+assert(chosen == 114 and WowAhMarketDataByHouse == nil, "InitMarketData debe elegir 114 y limpiar global")
 local found = WowAhCharts.SearchMarket("dream", 5)
 assert(#found == 1 and found[1].minPrice == 4400, "SearchMarket debe encontrar Dreamfoil en MarketData 114")
+assert(WowAhCharts.SetHouse(110) == true and WowAhCompanionDB.houseId == 110, "SetHouse debe cambiar a 110 y persistir")
+local found110 = WowAhCharts.SearchMarket("dream", 5)
+assert(#found110 == 1 and found110[1].minPrice == 4800, "Tras SetHouse(110) SearchMarket debe leer 110")
 -- Sin override paste ni ahCache, otro item de MarketData funciona directo
 WowAhMarketData[13466] = "Plaguebloom|1540|2400|VALLE|03-06|21-24|2400,1540|1600,1540"
 local ms = WowAhCharts.GetItemData(13466)

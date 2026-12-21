@@ -13,10 +13,10 @@
 - Video Walkthrough (YouTube): https://youtu.be/5FOSfxItKYY
 
 ## 2. Active Markets (Multi-AH)
-- forever-us-alliance-110: US PvP Alliance (Nightslayer · House 110) (region=US, ruleset=1, faction=Alliance, house_id=110, default)
-- forever-us-horde-113: US PvP Horde (Nightslayer · House 113) (region=US, ruleset=1, faction=Horde, house_id=113)
-- forever-us-alliance-111: US Normal Alliance (Dreamscythe · House 111) (region=US, ruleset=2, faction=Alliance, house_id=111)
-- forever-us-horde-114: US Normal Horde (Dreamscythe · House 114) (region=US, ruleset=2, faction=Horde, house_id=114)
+- forever-us-alliance-110: US PvP Alliance (House 110) (region=US, ruleset=1, faction=Alliance, house_id=110, default)
+- forever-us-horde-113: US PvP Horde (House 113) (region=US, ruleset=1, faction=Horde, house_id=113)
+- forever-us-alliance-111: US Normal Alliance (House 111) (region=US, ruleset=2, faction=Alliance, house_id=111)
+- forever-us-horde-114: US Normal Horde (House 114) (region=US, ruleset=2, faction=Horde, house_id=114)
 
 ## 3. REST API Endpoints
 - GET /api/markets -> returns all markets, enabled status, and snapshot freshness

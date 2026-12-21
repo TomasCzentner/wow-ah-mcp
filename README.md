@@ -51,7 +51,7 @@ Follow the full 3-step illustrated setup (connecting your AI client, linking you
 
 ## Key Capabilities
 
-- **Multi-AH Support (`GET /api/markets` + `listar_mercados`):** switch seamlessly across `forever-us-alliance-110` (`Nightslayer PvP`), `forever-us-horde-113`, `forever-us-alliance-111` (`Dreamscythe Normal`), and `forever-us-horde-114`. REST endpoints accept `?market=<market_id>`, while MCP tools accept `market_id`.
+- **Multi-AH Support (`GET /api/markets` + `listar_mercados`):** switch seamlessly across `forever-us-alliance-110` (`US PvP Alliance`), `forever-us-horde-113` (`US PvP Horde`), `forever-us-alliance-111` (`US Normal Alliance`), and `forever-us-horde-114` (`US Normal Horde`). REST endpoints accept `?market=<market_id>`, while MCP tools accept `market_id`.
 - **Fake Reset Detection:** isolates genuine demand-driven price spikes from artificial buyout resets with near-zero recent sales.
 - **Estimated Sales vs Expired Auctions:** uses Blizzard API `time_left` bands across consecutive hourly snapshots to separate likely sales from expired listings.
 - **3-Hour Intraday & Weekday vs Weekend Windows:** surfaces optimal buy/sell 3h blocks and compares 4-day weekday vs 3-day weekend medians.

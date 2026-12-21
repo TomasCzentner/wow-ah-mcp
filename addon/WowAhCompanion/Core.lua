@@ -922,7 +922,7 @@ ev:RegisterEvent("CHAT_MSG_LOOT")
 ev:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
 ev:SetScript("OnEvent", function(_, event, arg1)
   if event == "PLAYER_LOGIN" and WC then
-    if WC.InitMarketData then WC.InitMarketData() end
+    if WC.InitMarketData then WC.InitMarketData(nil, nil, WowAhCompanionDB and WowAhCompanionDB.houseId) end
     if WC.AttachTooltip then WC.AttachTooltip() end
     if hooksecurefunc and HandleModifiedItemClick then
       pcall(hooksecurefunc, "HandleModifiedItemClick", function(link)

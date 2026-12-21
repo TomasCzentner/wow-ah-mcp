@@ -14,26 +14,50 @@ local ZONES = {
 local TRAMOS = { "00-03", "03-06", "06-09", "09-12", "12-15", "15-18", "18-21", "21-24" }
 local parsedCache = {}
 
-local REALM_HOUSE_MAP = {
-  ["nightslayer|alliance"] = 110,
-  ["nightslayer|horde"] = 113,
-  ["dreamscythe|alliance"] = 111,
-  ["dreamscythe|horde"] = 114,
+WC.HOUSES = {
+  [110] = "US PvP Alliance (House 110)",
+  [113] = "US PvP Horde (House 113)",
+  [111] = "US Normal Alliance (House 111)",
+  [114] = "US Normal Horde (House 114)",
 }
+WC.HOUSE_ORDER = { 110, 113, 111, 114 }
 
-function WC.ResolveHouse(realm, faction)
-  local r = string.lower(tostring(realm or (GetRealmName and GetRealmName()) or "Nightslayer"))
+function WC.ResolveHouse(rulesetOrRealm, faction, explicitHouse)
+  local exp = tonumber(explicitHouse)
+  if exp and WC.HOUSES[exp] then return exp end
+  local r = string.lower(tostring(rulesetOrRealm or (GetRealmName and GetRealmName()) or "pvp"))
   local f = string.lower(tostring(faction or (UnitFactionGroup and UnitFactionGroup("player")) or "Alliance"))
   r = string.gsub(r, "^%s+", ""):gsub("%s+$", "")
   f = string.gsub(f, "^%s+", ""):gsub("%s+$", "")
-  return REALM_HOUSE_MAP[r .. "|" .. f] or 110
+  local isNormal = string.find(r, "normal", 1, true) ~= nil or string.find(r, "pve", 1, true) ~= nil
+  local isHorde = string.find(f, "horde", 1, true) ~= nil
+  if isNormal then
+    return isHorde and 114 or 111
+  end
+  return isHorde and 113 or 110
 end
 
-function WC.InitMarketData(realm, faction)
+function WC.SetHouse(houseId)
+  local hid = tonumber(houseId)
+  if not hid or not WC.HOUSES[hid] then return false end
+  WC.activeHouse = hid
+  if type(WowAhCompanionDB) == "table" then
+    WowAhCompanionDB.houseId = hid
+  end
+  if type(WC._byHouse) == "table" and type(WC._byHouse[hid]) == "table" then
+    WowAhMarketData = WC._byHouse[hid]
+  end
+  parsedCache = {}
+  return true
+end
+
+function WC.InitMarketData(rulesetOrRealm, faction, explicitHouse)
   local byHouse = rawget(_G, "WowAhMarketDataByHouse")
-  local houseId = WC.ResolveHouse(realm, faction)
+  local saved = (type(WowAhCompanionDB) == "table") and WowAhCompanionDB.houseId or nil
+  local houseId = WC.ResolveHouse(rulesetOrRealm, faction, explicitHouse or saved)
   WC.activeHouse = houseId
   if type(byHouse) == "table" then
+    WC._byHouse = byHouse
     local chosen = byHouse[houseId] or byHouse[110]
     if type(chosen) == "table" then
       WowAhMarketData = chosen
@@ -281,6 +305,40 @@ function WC.CreatePanel(parent, onSelectItem)
   findFs:SetPoint("CENTER", 0, 0)
   findFs:SetText("Find")
 
+  local houseBtns = {}
+  local function refreshHouseBtns()
+    for _, hid in ipairs(WC.HOUSE_ORDER) do
+      local hb = houseBtns[hid]
+      if hb and hb._fs then
+        if WC.activeHouse == hid then
+          hb._fs:SetTextColor(1.00, 0.82, 0.18)
+        else
+          hb._fs:SetTextColor(0.72, 0.75, 0.82)
+        end
+      end
+    end
+  end
+  for idx, hid in ipairs(WC.HOUSE_ORDER) do
+    local hb = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    hb:SetSize(40, 20)
+    hb:SetPoint("LEFT", findBtn, "RIGHT", 8 + (idx - 1) * 44, 0)
+    local hfs = hb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hfs:SetPoint("CENTER", 0, 0)
+    hfs:SetText(tostring(hid))
+    hb._fs = hfs
+    hb:SetScript("OnClick", function()
+      WC.SetHouse(hid)
+      refreshHouseBtns()
+      if panel._lastItemId then
+        panel:Render(panel._lastItemId)
+      else
+        sub:SetText("Switched to " .. tostring(WC.HOUSES[hid] or ("House " .. hid)))
+      end
+    end)
+    houseBtns[hid] = hb
+  end
+  refreshHouseBtns()
+
   local badge = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   badge:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -2)
   badge:SetText("")
@@ -362,6 +420,7 @@ function WC.CreatePanel(parent, onSelectItem)
   end
 
   function panel:Render(itemId)
+    panel._lastItemId = itemId
     local d = WC.GetItemData(itemId)
     if not d then
       title:SetText("No chart loaded yet")

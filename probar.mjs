@@ -590,6 +590,20 @@ async function main() {
   assert.equal(expAddonBody.house_id, 110);
   assert.ok(Array.isArray(expAddonBody.items), '/api/export/addon debe devolver items array');
 
+  // 17. D-012: Prohibido nombres de reinos/terminos ajenos a WoW Forever en /api/markets y /llms.txt
+  const badRealmsRe = new RegExp([
+    'WoW ' + 'Classic', 'Classic ' + 'AH', 'Classic ' + 'Era', '20th ' + 'Anniversary',
+    'Season of ' + 'Discovery', '\\bSo' + 'D\\b',
+    'Night' + 'slayer', 'Dream' + 'scythe', 'Spine' + 'shatter', 'Thunder' + 'strike',
+    'White' + 'mane', 'Faer' + 'lina', 'Crusader ' + 'Strike', 'Living ' + 'Flame',
+  ].join('|'), 'i');
+  const resMkts = await handler(new Request('https://wow.czai.dev/api/markets'));
+  const mktsTxt = await resMkts.text();
+  assert.ok(!badRealmsRe.test(mktsTxt), '/api/markets no debe contener terminos/reinos ajenos a WoW Forever');
+  const resLlmsPurge = await handler(new Request('https://wow.czai.dev/llms.txt'));
+  const llmsTxtPurge = await resLlmsPurge.text();
+  assert.ok(!badRealmsRe.test(llmsTxtPurge), '/llms.txt no debe contener terminos/reinos ajenos a WoW Forever');
+
   console.log('[OK] wow-ah-mcp probar.mjs: all Multi-AH, MCP & Red Team tests passed');
 }
 

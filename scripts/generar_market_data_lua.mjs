@@ -11,10 +11,10 @@ const BASE_DEFAULT = 'https://wow.czai.dev';
 const OUT_DEFAULT = path.join(AQUI, '..', 'addon', 'WowAhCompanion');
 
 export const HOUSES = [
-  { market_id: 'forever-us-alliance-110', house_id: 110, label: 'Nightslayer US PvP Alliance' },
-  { market_id: 'forever-us-horde-113', house_id: 113, label: 'Nightslayer US PvP Horde' },
-  { market_id: 'forever-us-alliance-111', house_id: 111, label: 'Dreamscythe US Normal Alliance' },
-  { market_id: 'forever-us-horde-114', house_id: 114, label: 'Dreamscythe US Normal Horde' },
+  { market_id: 'forever-us-alliance-110', house_id: 110, label: 'US PvP Alliance' },
+  { market_id: 'forever-us-horde-113', house_id: 113, label: 'US PvP Horde' },
+  { market_id: 'forever-us-alliance-111', house_id: 111, label: 'US Normal Alliance' },
+  { market_id: 'forever-us-horde-114', house_id: 114, label: 'US Normal Horde' },
 ];
 
 export function escapeLuaString(str) {

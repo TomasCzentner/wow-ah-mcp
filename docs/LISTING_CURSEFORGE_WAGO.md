@@ -6,7 +6,7 @@ CzAI AH Companion brings 14-day Auction House price curves, 7-day medians, 3-hou
 
 - **Zero-Click Item Tooltips:** Hover any item in your bags, bank, or Auction House to see its current buyout, 7-day median, % difference vs median, and best 3-hour buy/sell windows.
 - **Native In-Game Price Charts (`/wowah`, Chart tab):** Search any item by name or Shift-Click an item link to inspect its 14-day price curve, 7-day median line, and 8 intraday 3-hour blocks directly inside the game.
-- **All 4 US Houses Included & Auto-Detected:** Ships with `MarketData` for Nightslayer (PvP Alliance/Horde) and Dreamscythe (Normal Alliance/Horde). On login, only your active realm and faction are kept in memory (~1-2 MB RAM).
+- **All 4 US Houses Included & Auto-Detected:** Ships with `MarketData` for US PvP (Houses 110 Alliance / 113 Horde) and US Normal (Houses 111 Alliance / 114 Horde). You can switch houses directly in `/wowah` without reloading.
 - **Live 1-Hour Overrides & Local AH Scan Cache:** Paste a compact `!WCHART|v1|...` string from the web radar for an instant 1-hour snapshot override, or let passive AH browsing update local prices automatically.
 - **1:1 T2 Order Checklist (`/wowah` or `/t2`):** Paste compact `T2|v1|...` shopping and crafting lists for click-assisted AH searches, vendor quantity prep, and profession recipe selection.
 - **Read-Only Character Context Export:** Passively saves character professions, known recipes, and bag counts to `WowAhCompanionDB` on `/reload` or logout.
@@ -20,7 +20,7 @@ CzAI AH Companion brings 14-day Auction House price curves, 7-day medians, 3-hou
 ## Quick Start
 
 1. Install `WowAhCompanion` into `Interface/AddOns/WowAhCompanion/`.
-2. Log into any character on Nightslayer or Dreamscythe (Alliance or Horde).
+2. Log into any WoW Forever US character (US PvP or US Normal, Alliance or Horde).
 3. Hover any item for instant 7-day median tooltips, or type `/wowah` and open the **Chart** tab to search items.
 
 ## Links & Companion Web Radar

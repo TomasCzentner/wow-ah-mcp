@@ -10,10 +10,10 @@
 
 ## Which WoW Forever Auction Houses are supported?
 Four primary US auction houses are active out of the box (nearly 1 million active listings combined):
-- `forever-us-alliance-110`: US PvP Alliance (`Nightslayer`, House `110`)
-- `forever-us-horde-113`: US PvP Horde (`Nightslayer`, House `113`)
-- `forever-us-alliance-111`: US Normal Alliance (`Dreamscythe`, House `111`)
-- `forever-us-horde-114`: US Normal Horde (`Dreamscythe`, House `114`)
+- `forever-us-alliance-110`: US PvP Alliance (House `110`)
+- `forever-us-horde-113`: US PvP Horde (House `113`)
+- `forever-us-alliance-111`: US Normal Alliance (House `111`)
+- `forever-us-horde-114`: US Normal Horde (House `114`)
 
 You can query all active markets via `GET https://wow.czai.dev/api/markets` or the `listar_mercados` MCP tool.
 
