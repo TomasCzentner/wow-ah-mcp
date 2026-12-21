@@ -1,0 +1,466 @@
+-- Charts.lua -- Native in-game price curves, 7d median, 3h sell-window bars & tooltip enrichment for WowAhCompanion v2.1.0
+-- 100% official Blizzard Lua APIs, zero memory reading, zero network calls, zero automation.
+
+WowAhCharts = {}
+local WC = WowAhCharts
+
+local ZONES = {
+  VALLE = { label = "Good Buy (Dip)", r = 0.56, g = 0.89, b = 0.64 },
+  PICO = { label = "High Demand (Peak)", r = 0.96, g = 0.72, b = 0.24 },
+  RESET_FALSO = { label = "Fake Reset Risk", r = 1.00, g = 0.36, b = 0.32 },
+  ESTABLE = { label = "Fair Range", r = 0.58, g = 0.77, b = 0.99 },
+}
+
+local TRAMOS = { "00-03", "03-06", "06-09", "09-12", "12-15", "15-18", "18-21", "21-24" }
+local parsedCache = {}
+
+local REALM_HOUSE_MAP = {
+  ["nightslayer|alliance"] = 110,
+  ["nightslayer|horde"] = 113,
+  ["dreamscythe|alliance"] = 111,
+  ["dreamscythe|horde"] = 114,
+}
+
+function WC.ResolveHouse(realm, faction)
+  local r = string.lower(tostring(realm or (GetRealmName and GetRealmName()) or "Nightslayer"))
+  local f = string.lower(tostring(faction or (UnitFactionGroup and UnitFactionGroup("player")) or "Alliance"))
+  r = string.gsub(r, "^%s+", ""):gsub("%s+$", "")
+  f = string.gsub(f, "^%s+", ""):gsub("%s+$", "")
+  return REALM_HOUSE_MAP[r .. "|" .. f] or 110
+end
+
+function WC.InitMarketData(realm, faction)
+  local byHouse = rawget(_G, "WowAhMarketDataByHouse")
+  local houseId = WC.ResolveHouse(realm, faction)
+  WC.activeHouse = houseId
+  if type(byHouse) == "table" then
+    local chosen = byHouse[houseId] or byHouse[110]
+    if type(chosen) == "table" then
+      WowAhMarketData = chosen
+    end
+    WowAhMarketDataByHouse = nil
+    parsedCache = {}
+    if collectgarbage then pcall(collectgarbage, "step", 200) end
+  end
+  return houseId
+end
+
+function WC.ParseMarketString(itemId, raw)
+  if type(raw) == "table" then return raw end
+  if type(raw) ~= "string" then return nil end
+  if parsedCache[itemId] then return parsedCache[itemId] end
+  local f = {}
+  local s = raw .. "|"
+  for part in string.gmatch(s, "([^|]*)|") do f[#f + 1] = part end
+  local prices = {}
+  for tok in string.gmatch(tostring(f[7] or ""), "([^,]+)") do
+    local n = tonumber(tok)
+    if n then prices[#prices + 1] = n end
+  end
+  local blocks = {}
+  for tok in string.gmatch(tostring(f[8] or ""), "([^,]+)") do
+    local n = tonumber(tok)
+    if n then blocks[#blocks + 1] = n end
+  end
+  local entry = {
+    itemId = tonumber(itemId),
+    name = (f[1] ~= "" and f[1]) or ("Item #" .. tostring(itemId)),
+    minPrice = tonumber(f[2]) or 0,
+    med7d = tonumber(f[3]) or 0,
+    signal = (f[4] ~= "" and f[4]) or "ESTABLE",
+    bestBuy = (f[5] ~= "" and f[5]) or "-",
+    bestSell = (f[6] ~= "" and f[6]) or "-",
+    prices = prices,
+    blocks = blocks,
+    source = "marketdata",
+    updatedAt = (type(WowAhMarketData) == "table" and tonumber(WowAhMarketData._updated)) or 0,
+  }
+  parsedCache[itemId] = entry
+  return entry
+end
+
+local function splitPipe(str)
+  local out = {}
+  local s = tostring(str or "") .. "|"
+  for part in string.gmatch(s, "([^|]*)|") do
+    out[#out + 1] = part
+  end
+  return out
+end
+
+local function parseNums(csv)
+  local out = {}
+  for tok in string.gmatch(tostring(csv or ""), "([^,]+)") do
+    local n = tonumber(tok)
+    if n then out[#out + 1] = n end
+  end
+  return out
+end
+
+function WC.FormatMoney(copper)
+  local n = tonumber(copper)
+  if not n or n <= 0 then return "-" end
+  n = math.floor(n + 0.5)
+  local g = math.floor(n / 10000)
+  local s = math.floor((n % 10000) / 100)
+  local c = n % 100
+  if g > 0 then return string.format("%dg %ds %dc", g, s, c) end
+  if s > 0 then return string.format("%ds %dc", s, c) end
+  return string.format("%dc", c)
+end
+
+function WC.ZoneFor(minPrice, med7d, signal)
+  local sig = tostring(signal or "ESTABLE")
+  if ZONES[sig] then return ZONES[sig] end
+  local p = tonumber(minPrice) or 0
+  local m = tonumber(med7d) or 0
+  if m > 0 and p > 0 then
+    if p <= m * 0.85 then return ZONES.VALLE end
+    if p >= m * 1.15 then return ZONES.PICO end
+  end
+  return ZONES.ESTABLE
+end
+
+function WC.ParsePayload(raw)
+  if type(raw) ~= "string" then return nil, "Empty payload" end
+  local clean = string.gsub(raw, "^%s+", ""):gsub("%s+$", "")
+  clean = string.gsub(clean, "||", "|")
+  if not string.find(clean, "^!WCHART|v1|") then
+    return nil, "Expected !WCHART|v1|..."
+  end
+  local f = splitPipe(clean)
+  local itemId = tonumber(f[3])
+  if not itemId or itemId <= 0 then return nil, "Invalid item_id" end
+  local entry = {
+    itemId = itemId,
+    name = (f[4] ~= "" and f[4]) or ("Item #" .. itemId),
+    minPrice = tonumber(f[5]) or 0,
+    med7d = tonumber(f[6]) or 0,
+    signal = (f[7] ~= "" and f[7]) or "ESTABLE",
+    bestBuy = (f[8] ~= "" and f[8]) or "-",
+    bestSell = (f[9] ~= "" and f[9]) or "-",
+    prices = parseNums(f[10]),
+    blocks = parseNums(f[11]),
+    source = "web",
+    updatedAt = time and time() or 0,
+  }
+  WowAhCompanionDB = WowAhCompanionDB or {}
+  WowAhCompanionDB.charts = WowAhCompanionDB.charts or {}
+  WowAhCompanionDB.charts[itemId] = entry
+  WowAhCompanionDB.lastChartId = itemId
+  return entry
+end
+
+function WC.RecordScanPrice(itemId, copper, name)
+  itemId = tonumber(itemId)
+  copper = tonumber(copper)
+  if not itemId or itemId <= 0 or not copper or copper <= 0 then return end
+  WowAhCompanionDB = WowAhCompanionDB or {}
+  WowAhCompanionDB.ahCache = WowAhCompanionDB.ahCache or {}
+  local rec = WowAhCompanionDB.ahCache[itemId]
+  if not rec then
+    rec = { itemId = itemId, name = name or ("Item #" .. itemId), prices = {}, source = "local" }
+    WowAhCompanionDB.ahCache[itemId] = rec
+  end
+  if name and name ~= "" then rec.name = name end
+  rec.minPrice = copper
+  rec.prices[#rec.prices + 1] = copper
+  if #rec.prices > 14 then table.remove(rec.prices, 1) end
+  local sum = 0
+  for _, v in ipairs(rec.prices) do sum = sum + v end
+  rec.med7d = math.floor(sum / #rec.prices + 0.5)
+  rec.signal = "ESTABLE"
+  rec.bestBuy = "-"
+  rec.bestSell = "-"
+  rec.blocks = {}
+  rec.updatedAt = time and time() or 0
+end
+
+function WC.GetItemData(itemId)
+  itemId = tonumber(itemId)
+  if not itemId then return nil end
+  local paste = WowAhCompanionDB and WowAhCompanionDB.charts and WowAhCompanionDB.charts[itemId]
+  local localRec = WowAhCompanionDB and WowAhCompanionDB.ahCache and WowAhCompanionDB.ahCache[itemId]
+  local ext = rawget(_G, "WowAhMarketData")
+  local mktRaw = type(ext) == "table" and ext[itemId] or nil
+  local mkt = mktRaw and WC.ParseMarketString(itemId, mktRaw) or nil
+
+  if paste and localRec then
+    return ((paste.updatedAt or 0) >= (localRec.updatedAt or 0)) and paste or localRec
+  end
+  if paste then return paste end
+  if localRec and mkt then
+    return ((localRec.updatedAt or 0) > (mkt.updatedAt or 0)) and localRec or mkt
+  end
+  if localRec then return localRec end
+  return mkt
+end
+
+function WC.SearchMarket(query, limit)
+  limit = tonumber(limit) or 8
+  local q = string.lower(string.gsub(tostring(query or ""), "^%s+", ""):gsub("%s+$", ""))
+  if q == "" then return {} end
+  local qId = tonumber(q)
+  local out = {}
+  local ext = rawget(_G, "WowAhMarketData")
+  if qId and WC.GetItemData(qId) then
+    out[#out + 1] = WC.GetItemData(qId)
+    return out
+  end
+  if type(ext) == "table" then
+    for id, raw in pairs(ext) do
+      if type(id) == "number" and type(raw) == "string" then
+        local sep = string.find(raw, "|", 1, true)
+        local name = sep and string.sub(raw, 1, sep - 1) or raw
+        if string.find(string.lower(name), q, 1, true) then
+          out[#out + 1] = WC.ParseMarketString(id, raw)
+          if #out >= limit then break end
+        end
+      end
+    end
+  end
+  return out
+end
+
+function WC.TooltipLines(itemId)
+  local d = WC.GetItemData(itemId)
+  if not d then return nil end
+  local z = WC.ZoneFor(d.minPrice, d.med7d, d.signal)
+  local deltaTxt = ""
+  if d.med7d and d.med7d > 0 and d.minPrice and d.minPrice > 0 then
+    local pct = math.floor(((d.minPrice - d.med7d) / d.med7d) * 1000 + 0.5) / 10
+    deltaTxt = string.format(" (%s%.1f%%)", pct > 0 and "+" or "", pct)
+  end
+  local line1 = string.format("WowAh: %s | 7d Med %s%s", z.label, WC.FormatMoney(d.med7d), deltaTxt)
+  local line2 = nil
+  if d.bestBuy and d.bestBuy ~= "-" and d.bestSell and d.bestSell ~= "-" then
+    line2 = string.format("Best Buy %s | Best Sell %s", d.bestBuy, d.bestSell)
+  end
+  return line1, line2, z
+end
+
+local tooltipHooked = false
+function WC.AttachTooltip()
+  if tooltipHooked then return end
+  tooltipHooked = true
+  local function onTip(tip)
+    if not tip or not tip.GetItem then return end
+    local _, link = tip:GetItem()
+    local itemId = link and tonumber(string.match(link, "item:(%d+)"))
+    if not itemId then return end
+    local l1, l2, z = WC.TooltipLines(itemId)
+    if not l1 then return end
+    tip:AddLine(l1, z.r, z.g, z.b)
+    if l2 then tip:AddLine(l2, 0.72, 0.78, 0.88) end
+  end
+  local GT = rawget(_G, "GameTooltip")
+  if GT and GT.HookScript then
+    pcall(GT.HookScript, GT, "OnTooltipSetItem", onTip)
+  end
+  local TDP = rawget(_G, "TooltipDataProcessor")
+  if TDP and TDP.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+    pcall(TDP.AddTooltipPostCall, Enum.TooltipDataType.Item, onTip)
+  end
+end
+
+function WC.CreatePanel(parent, onSelectItem)
+  local panel = CreateFrame("Frame", nil, parent)
+  panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, -186)
+  panel:SetSize(608, 246)
+  panel:Hide()
+
+  local searchEdit = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+  searchEdit:SetSize(220, 20)
+  searchEdit:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, 0)
+  searchEdit:SetAutoFocus(false)
+
+  local findBtn = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  findBtn:SetSize(52, 20)
+  findBtn:SetPoint("LEFT", searchEdit, "RIGHT", 6, 0)
+  local findFs = findBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  findFs:SetPoint("CENTER", 0, 0)
+  findFs:SetText("Find")
+
+  local badge = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  badge:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -2)
+  badge:SetText("")
+
+  local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -24)
+  title:SetText("Search any item above or hover items for MarketData tooltips")
+
+  local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  sub:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -40)
+  sub:SetText("14-day price curve, 7-day median line, and 3-hour buy/sell bars.")
+
+  -- Price curve box
+  local canvas = CreateFrame("Frame", nil, panel)
+  canvas:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -58)
+  canvas:SetSize(608, 102)
+  local canvasBg = canvas:CreateTexture(nil, "BACKGROUND")
+  canvasBg:SetAllPoints(canvas)
+  canvasBg:SetColorTexture(0.10, 0.11, 0.14, 1)
+
+  local function doSearch()
+    local res = WC.SearchMarket(searchEdit:GetText(), 1)
+    if res and res[1] then
+      searchEdit:ClearFocus()
+      if onSelectItem then onSelectItem(res[1].itemId) else panel:Render(res[1].itemId) end
+    else
+      sub:SetText("No item match in MarketData for: " .. tostring(searchEdit:GetText() or ""))
+    end
+  end
+  findBtn:SetScript("OnClick", doSearch)
+  searchEdit:SetScript("OnEnterPressed", doSearch)
+
+  local medLine = canvas:CreateTexture(nil, "ARTWORK")
+  medLine:SetColorTexture(0.96, 0.72, 0.24, 0.65)
+  medLine:SetSize(596, 1)
+  medLine:Hide()
+
+  local dots = {}
+  local lines = {}
+  for i = 1, 14 do
+    local dot = canvas:CreateTexture(nil, "OVERLAY")
+    dot:SetSize(5, 5)
+    dot:SetColorTexture(0.56, 0.89, 0.64, 1)
+    dot:Hide()
+    dots[i] = dot
+    if i > 1 and canvas.CreateLine then
+      local ln = canvas:CreateLine(nil, "ARTWORK")
+      ln:SetThickness(2)
+      ln:SetColorTexture(0.56, 0.89, 0.64, 0.9)
+      ln:Hide()
+      lines[i] = ln
+    end
+  end
+
+  -- 8 x 3-hour intraday bars
+  local barsLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  barsLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -168)
+  barsLbl:SetText("3-Hour Price Blocks (Green = Best Buy, Blue = Best Sell)")
+
+  local bars = {}
+  for i = 1, 8 do
+    local bw = 70
+    local x = (i - 1) * 76
+    local bg = panel:CreateTexture(nil, "BACKGROUND")
+    bg:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -184)
+    bg:SetSize(bw, 42)
+    bg:SetColorTexture(0.11, 0.12, 0.15, 1)
+
+    local fill = panel:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT", 4, 2)
+    fill:SetSize(bw - 8, 4)
+    fill:SetColorTexture(0.45, 0.52, 0.65, 0.8)
+    fill:Hide()
+
+    local lbl = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    lbl:SetPoint("TOP", bg, "BOTTOM", 0, -2)
+    lbl:SetText(TRAMOS[i])
+    bars[i] = { fill = fill, lbl = lbl }
+  end
+
+  function panel:Render(itemId)
+    local d = WC.GetItemData(itemId)
+    if not d then
+      title:SetText("No chart loaded yet")
+      badge:SetText("")
+      sub:SetText("Copy a chart from wow.czai.dev (Copy /wowah Chart) and paste it above.")
+      medLine:Hide()
+      for i = 1, 14 do
+        dots[i]:Hide()
+        if lines[i] then lines[i]:Hide() end
+      end
+      for i = 1, 8 do bars[i].fill:Hide() end
+      return
+    end
+
+    local z = WC.ZoneFor(d.minPrice, d.med7d, d.signal)
+    title:SetText(d.name .. " (#" .. d.itemId .. ")")
+    badge:SetText(z.label)
+    badge:SetTextColor(z.r, z.g, z.b)
+    sub:SetText(string.format(
+      "Min: %s  |  7d Med: %s  |  Buy: %s  |  Sell: %s",
+      WC.FormatMoney(d.minPrice),
+      WC.FormatMoney(d.med7d),
+      tostring(d.bestBuy or "-"),
+      tostring(d.bestSell or "-")
+    ))
+
+    local pts = d.prices or {}
+    local minP, maxP = math.huge, 0
+    for _, v in ipairs(pts) do
+      if v > 0 then
+        if v < minP then minP = v end
+        if v > maxP then maxP = v end
+      end
+    end
+    if d.med7d and d.med7d > 0 then
+      if d.med7d < minP then minP = d.med7d end
+      if d.med7d > maxP then maxP = d.med7d end
+    end
+    if maxP <= 0 or minP == math.huge then minP, maxP = 0, 1 end
+    local span = math.max(1, maxP - minP)
+
+    if d.med7d and d.med7d > 0 then
+      local my = 10 + ((d.med7d - minP) / span) * 82
+      medLine:ClearAllPoints()
+      medLine:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", 6, my)
+      medLine:Show()
+    else
+      medLine:Hide()
+    end
+
+    local prevX, prevY
+    local nPts = math.min(14, #pts)
+    for i = 1, 14 do
+      if i <= nPts and pts[i] > 0 then
+        local x = 14 + ((i - 1) / math.max(1, nPts - 1)) * 580
+        local y = 10 + ((pts[i] - minP) / span) * 82
+        dots[i]:ClearAllPoints()
+        dots[i]:SetPoint("CENTER", canvas, "BOTTOMLEFT", x, y)
+        dots[i]:SetColorTexture(z.r, z.g, z.b, 1)
+        dots[i]:Show()
+        if lines[i] and prevX then
+          lines[i]:SetStartPoint("BOTTOMLEFT", canvas, prevX, prevY)
+          lines[i]:SetEndPoint("BOTTOMLEFT", canvas, x, y)
+          lines[i]:SetColorTexture(z.r, z.g, z.b, 0.9)
+          lines[i]:Show()
+        elseif lines[i] then
+          lines[i]:Hide()
+        end
+        prevX, prevY = x, y
+      else
+        dots[i]:Hide()
+        if lines[i] then lines[i]:Hide() end
+      end
+    end
+
+    local blk = d.blocks or {}
+    local maxB = 1
+    for i = 1, 8 do
+      local v = tonumber(blk[i]) or 0
+      if v > maxB then maxB = v end
+    end
+    for i = 1, 8 do
+      local v = tonumber(blk[i]) or 0
+      if v > 0 then
+        local h = math.max(4, math.floor((v / maxB) * 38))
+        bars[i].fill:SetHeight(h)
+        if TRAMOS[i] == d.bestBuy then
+          bars[i].fill:SetColorTexture(0.56, 0.89, 0.64, 1)
+        elseif TRAMOS[i] == d.bestSell then
+          bars[i].fill:SetColorTexture(0.30, 0.55, 0.95, 1)
+        else
+          bars[i].fill:SetColorTexture(0.45, 0.52, 0.65, 0.75)
+        end
+        bars[i].fill:Show()
+      else
+        bars[i].fill:Hide()
+      end
+    end
+  end
+
+  return panel
+end

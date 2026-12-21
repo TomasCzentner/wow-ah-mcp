@@ -331,3 +331,138 @@ export async function planificarProfesion(db, args = {}, marketObj) {
     },
   };
 }
+
+export function construirCraftInfo(itemId, priceMap) {
+  const targetId = Number(itemId);
+  if (!targetId || !priceMap) return null;
+  let best = null;
+  for (const [profIdStr, profName] of Object.entries(PROFS_MAP)) {
+    const recipes = getRecipesForProf(Number(profIdStr));
+    for (const r of recipes) {
+      if (r.crea !== targetId) continue;
+      let costoTotal = 0;
+      let completo = true;
+      const materiales = [];
+      for (const m of r.mats) {
+        const meta = getItemMeta(m.id);
+        const row = priceMap.get(m.id);
+        let unit = 0;
+        let fuente = 'ah';
+        if (meta && meta.vendor > 0 && (!row || meta.vendor <= row.precio_min)) {
+          unit = meta.vendor;
+          fuente = 'vendor';
+        } else if (row && row.precio_min > 0) {
+          unit = row.precio_min;
+        } else {
+          completo = false;
+          break;
+        }
+        costoTotal += unit * m.n;
+        materiales.push({
+          item_id: m.id,
+          nombre: row?.nombre || meta?.nombre || `Item #${m.id}`,
+          qty: m.n,
+          precio_unit: unit,
+          fuente,
+        });
+      }
+      if (!completo || costoTotal <= 0) continue;
+      const outRow = priceMap.get(targetId);
+      const ventaBruta = outRow?.precio_min || 0;
+      const qtyOut = Math.max(1, r.qty || 1);
+      const costoUnit = Math.round(costoTotal / qtyOut);
+      const ventaNeta = ventaBruta > 0 ? Math.round(ventaBruta * 0.95) : 0;
+      const margenNeto = ventaNeta > 0 ? ventaNeta - costoUnit : null;
+      const margenPct = margenNeto != null && costoUnit > 0 ? Math.round((margenNeto / costoUnit) * 1000) / 10 : null;
+      if (!best || (margenNeto ?? -Infinity) > (best.margen_neto ?? -Infinity)) {
+        best = {
+          profesion: profName,
+          spell_id: r.spell,
+          receta: r.nombre,
+          qty_out: qtyOut,
+          costo_mats: costoUnit,
+          venta_bruta: ventaBruta,
+          venta_neta: ventaNeta,
+          margen_neto: margenNeto,
+          margen_pct: margenPct,
+          materiales,
+        };
+      }
+    }
+  }
+  return best;
+}
+
+export async function listarMargenesCrafteo(db, marketId, { prof = null, limite = 40 } = {}) {
+  const { results } = await db
+    .prepare('SELECT item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, publicadas, ventas_24h, ventas_4h, reset_falso, senal FROM items_mercado WHERE market_id = ?')
+    .bind(marketId)
+    .all();
+  const priceMap = new Map();
+  for (const r of results || []) priceMap.set(Number(r.item_id), r);
+
+  const profFilterId = prof ? resolveProfId(prof) : null;
+  const seenItems = new Map();
+  for (const [profIdStr, profName] of Object.entries(PROFS_MAP)) {
+    const pid = Number(profIdStr);
+    if (profFilterId && pid !== profFilterId) continue;
+    for (const r of getRecipesForProf(pid)) {
+      const outRow = priceMap.get(r.crea);
+      if (!outRow || outRow.reset_falso || outRow.precio_min <= 0 || outRow.ventas_24h < 2) continue;
+      const meta = getItemMeta(r.crea);
+      if (meta?.bop) continue;
+      const info = construirCraftInfo(r.crea, priceMap);
+      if (!info || info.margen_neto == null || info.margen_neto <= 0) continue;
+      const prev = seenItems.get(r.crea);
+      if (!prev || info.margen_neto > prev.margen_neto) {
+        seenItems.set(r.crea, {
+          item_id: r.crea,
+          nombre: outRow.nombre,
+          sector: outRow.sector,
+          profesion: profName,
+          spell_id: info.spell_id,
+          receta: info.receta,
+          precio_min: outRow.precio_min,
+          precio_med_7d: outRow.precio_med_7d,
+          ventas_24h: outRow.ventas_24h,
+          ventas_4h: outRow.ventas_4h,
+          publicadas: outRow.publicadas,
+          delta_24h: outRow.delta_24h,
+          delta_7d: outRow.delta_7d,
+          senal: outRow.senal,
+          costo_mats: info.costo_mats,
+          venta_neta: info.venta_neta,
+          margen_neto: info.margen_neto,
+          margen_pct: info.margen_pct,
+          materiales: info.materiales,
+        });
+      }
+    }
+  }
+  return [...seenItems.values()]
+    .sort((a, b) => (b.margen_neto - a.margen_neto) || (b.ventas_24h - a.ventas_24h))
+    .slice(0, Math.min(80, Math.max(1, Number(limite) || 40)));
+}
+
+export function generarWowAhChartPayload(det) {
+  if (!det || !det.item_id) return '';
+  const safeName = String(det.nombre || `Item ${det.item_id}`).replace(/[|\r\n]/g, ' ').trim();
+  const prices = (det.historia || [])
+    .slice(-14)
+    .map(h => Math.max(0, Math.round(Number(h.minimo || h.normal || 0))));
+  const blocks = (det.bloques_3h || []).map(b => Math.max(0, Math.round(Number(b.precio_min_med || 0))));
+  const sig = det.reset_falso ? 'RESET_FALSO' : (det.senal || 'ESTABLE');
+  return [
+    '!WCHART',
+    'v1',
+    det.item_id,
+    safeName,
+    Math.round(Number(det.precio_min || 0)),
+    Math.round(Number(det.precio_med_7d || 0)),
+    sig,
+    det.mejor_compra_bloque || '-',
+    det.mejor_venta_bloque || '-',
+    prices.join(','),
+    blocks.join(','),
+  ].join('|');
+}

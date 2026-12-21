@@ -2,7 +2,8 @@
 // Arquitectura serverless en el edge sobre Cloudflare Workers + D1, < 5 ms CPU, cero datos personales.
 
 import { DEFAULT_MARKET_ID, MARKETS, resolveMarketOrDefault } from './markets.js';
-import { planificarProfesion, evaluarPisoAlcista, evaluarCompresionMargen } from './planner.js';
+import { planificarProfesion, evaluarPisoAlcista, evaluarCompresionMargen, construirCraftInfo, listarMargenesCrafteo, generarWowAhChartPayload } from './planner.js';
+import { PROFS_MAP, getRecipesForProf } from './recipes.js';
 
 const FUENTE_BLIZZARD = 'Auction data from the Blizzard Entertainment Game Data API';
 const BLOQUES_3H = ['00-03', '03-06', '06-09', '09-12', '12-15', '15-18', '18-21', '21-24'];
@@ -234,11 +235,34 @@ async function obtenerDetalleItem(db, itemRow, dias = 30, marketId = DEFAULT_MAR
   });
 
   const priceFloorSignal = evaluarPisoAlcista(historia, itemRow);
-  return {
+  let craftInfo = null;
+  const neededIds = new Set([Number(itemRow.item_id)]);
+  for (const pid of Object.keys(PROFS_MAP)) {
+    for (const r of getRecipesForProf(Number(pid))) {
+      if (r.crea === Number(itemRow.item_id)) {
+        for (const m of r.mats) neededIds.add(Number(m.id));
+      }
+    }
+  }
+  if (neededIds.size > 1) {
+    const idList = [...neededIds].filter(n => Number.isSafeInteger(n) && n > 0);
+    const placeholders = idList.map(() => '?').join(',');
+    const { results: matRows } = await db
+      .prepare(`SELECT item_id, nombre, precio_min FROM items_mercado WHERE market_id = ? AND item_id IN (${placeholders})`)
+      .bind(mId, ...idList)
+      .all();
+    const priceMap = new Map();
+    for (const mr of matRows || []) priceMap.set(Number(mr.item_id), mr);
+    priceMap.set(Number(itemRow.item_id), itemRow);
+    craftInfo = construirCraftInfo(itemRow.item_id, priceMap);
+  }
+
+  const out = {
     ...itemRow,
     market_id: mId,
     wowhead_url: `https://www.wowhead.com/forever/item=${itemRow.item_id}`,
     ...(priceFloorSignal ? { price_floor_signal: priceFloorSignal } : {}),
+    ...(craftInfo ? { craft_info: craftInfo } : {}),
     historia: historia.map(h => ({
       dia: h.dia,
       normal: h.normal,
@@ -254,6 +278,8 @@ async function obtenerDetalleItem(db, itemRow, dias = 30, marketId = DEFAULT_MAR
     bloques_3h,
     fuente: FUENTE_BLIZZARD,
   };
+  out.wowah_chart_payload = generarWowAhChartPayload(out);
+  return out;
 }
 
 const MCP_TOOLS = [
@@ -1289,13 +1315,42 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
       await trackBg(execCtx, registrarTelemetria(db, { ruta: 'api_mercado', userAgent, ip, env }));
       const mId = resolved.market.market_id;
       const estado = await leerMeta(db, resolved.market);
-      const { results: serie } = await db.prepare('SELECT dia, indice, publicaciones, ventas_totales, oro_total FROM mercado_resumen_dia WHERE market_id = ? ORDER BY dia ASC').bind(mId).all();
-      const { results: valles } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'VALLE' ORDER BY delta_7d ASC, oro_24h DESC LIMIT 40").bind(mId).all();
+      const { results: serie } = await db.prepare('SELECT dia, indice, publicaciones, ventas_totales, oro_total FROM mercado_resumen_dia WHERE market_id = ? AND (oro_total > 0 OR ventas_totales > 0) ORDER BY dia ASC').bind(mId).all();
+      const { results: valles } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'VALLE' ORDER BY (ventas_4h > 0) DESC, delta_7d ASC, oro_24h DESC LIMIT 40").bind(mId).all();
       const { results: picos } = await db.prepare("SELECT * FROM items_mercado WHERE market_id = ? AND senal = 'PICO' AND reset_falso = 0 AND NOT (delta_7d >= 200 AND ventas_4h <= 1) AND NOT (delta_7d >= 500) ORDER BY delta_7d DESC, oro_24h DESC LIMIT 40").bind(mId).all();
       const { results: resets } = await db.prepare('SELECT * FROM items_mercado WHERE market_id = ? AND reset_falso = 1 ORDER BY delta_24h DESC, publicadas DESC LIMIT 40').bind(mId).all();
       const { results: volumen } = await db.prepare('SELECT * FROM items_mercado WHERE market_id = ? ORDER BY oro_24h DESC, ventas_24h DESC LIMIT 50').bind(mId).all();
       const { results: sectores } = await db.prepare('SELECT sector, COUNT(*) AS items, SUM(oro_24h) AS oro_24h, SUM(ventas_24h) AS ventas_24h FROM items_mercado WHERE market_id = ? GROUP BY sector ORDER BY oro_24h DESC').bind(mId).all();
+      const { results: scatter } = await db.prepare('SELECT item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, ventas_24h, oro_24h, senal, reset_falso FROM items_mercado WHERE market_id = ? AND ventas_24h >= 5 AND reset_falso = 0 ORDER BY oro_24h DESC LIMIT 80').bind(mId).all();
+      const { results: moversUp } = await db.prepare('SELECT item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, ventas_24h, senal FROM items_mercado WHERE market_id = ? AND delta_24h > 0 AND delta_24h <= 300 AND reset_falso = 0 AND ventas_24h >= 15 AND publicadas >= 25 AND precio_min >= 500 AND oro_24h >= 50000 ORDER BY delta_24h DESC, oro_24h DESC LIMIT 8').bind(mId).all();
+      const { results: moversDown } = await db.prepare('SELECT item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, ventas_24h, senal FROM items_mercado WHERE market_id = ? AND delta_24h < 0 AND delta_24h >= -85 AND ventas_24h >= 15 AND publicadas >= 25 AND precio_min >= 500 AND oro_24h >= 50000 ORDER BY delta_24h ASC, oro_24h DESC LIMIT 8').bind(mId).all();
       const agg = await db.prepare("SELECT SUM(oro_24h) AS oro_total_24h, SUM(ventas_24h) AS ventas_total_24h, SUM(reset_falso) AS resets_count, SUM(CASE WHEN senal = 'VALLE' THEN 1 ELSE 0 END) AS valles_count FROM items_mercado WHERE market_id = ?").bind(mId).first();
+
+      const radarIds = [...new Set([
+        ...(valles || []),
+        ...(picos || []),
+        ...(resets || []),
+        ...(volumen || []),
+      ].map(r => Number(r.item_id)).filter(n => Number.isSafeInteger(n) && n > 0))];
+      const sparklines = {};
+      if (radarIds.length) {
+        const chunks = [];
+        for (let i = 0; i < radarIds.length; i += 50) chunks.push(radarIds.slice(i, i + 50));
+        const batches = await Promise.all(chunks.map(chunk => {
+          const ph = chunk.map(() => '?').join(',');
+          return db
+            .prepare(`SELECT item_id, dia, minimo FROM item_historia_dia WHERE market_id = ? AND item_id IN (${ph}) AND dia >= date('now', '-14 days') ORDER BY item_id ASC, dia ASC`)
+            .bind(mId, ...chunk)
+            .all();
+        }));
+        for (const res of batches) {
+          for (const sp of res?.results || []) {
+            const k = String(sp.item_id);
+            if (!sparklines[k]) sparklines[k] = [];
+            if (sp.minimo != null && Number(sp.minimo) > 0) sparklines[k].push(Number(sp.minimo));
+          }
+        }
+      }
 
       return jsonResp({
         estado,
@@ -1313,8 +1368,66 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
         resets_falsos: resets || [],
         top_volumen: volumen || [],
         sectores: sectores || [],
+        scatter: scatter || [],
+        movers_up: moversUp || [],
+        movers_down: moversDown || [],
+        sparklines,
         fuente: FUENTE_BLIZZARD,
       }, 200, { 'Cache-Control': 'public, max-age=300' });
+    }
+
+    if (p === '/api/compare' && request.method === 'GET') {
+      if (!resolved.ok) return invalidMarketResp();
+      const mId = resolved.market.market_id;
+      const rawIds = String(url.searchParams.get('ids') || '')
+        .split(',')
+        .map(x => Number(x.trim()))
+        .filter(n => Number.isSafeInteger(n) && n > 0);
+      const ids = [...new Set(rawIds)].slice(0, 5);
+      if (!ids.length) {
+        return jsonResp({ ok: false, error: 'Provide 1 to 5 numeric item ids via ?ids=...' }, 400);
+      }
+      const dias = Math.min(30, Math.max(1, Math.trunc(Number(url.searchParams.get('dias')) || 30)));
+      const ph = ids.map(() => '?').join(',');
+      const { results: itemRows } = await db
+        .prepare(`SELECT item_id, nombre, sector, precio_min, precio_med_7d, delta_24h, delta_7d, ventas_24h, senal, reset_falso FROM items_mercado WHERE market_id = ? AND item_id IN (${ph})`)
+        .bind(mId, ...ids)
+        .all();
+      const { results: histRows } = await db
+        .prepare(`SELECT item_id, dia, minimo, normal, ventas, publicadas FROM item_historia_dia WHERE market_id = ? AND item_id IN (${ph}) AND dia >= date('now', '-' || ? || ' days') ORDER BY dia ASC`)
+        .bind(mId, ...ids, dias)
+        .all();
+      const byItem = new Map();
+      for (const h of histRows || []) {
+        const k = Number(h.item_id);
+        if (!byItem.has(k)) byItem.set(k, []);
+        byItem.get(k).push(h);
+      }
+      const series = (itemRows || []).map(it => {
+        const pts = byItem.get(Number(it.item_id)) || [];
+        const base = Number(pts[0]?.minimo || pts[0]?.normal || it.precio_min || 1);
+        return {
+          ...it,
+          serie: pts.map(pt => ({
+            dia: pt.dia,
+            minimo: pt.minimo,
+            normal: pt.normal,
+            ventas: pt.ventas,
+            publicadas: pt.publicadas,
+            pct_vs_start: base > 0 && pt.minimo > 0 ? Math.round(((pt.minimo - base) / base) * 1000) / 10 : 0,
+          })),
+        };
+      });
+      return jsonResp({ ok: true, market_id: mId, dias, items: series, fuente: FUENTE_BLIZZARD }, 200, { 'Cache-Control': 'public, max-age=300' });
+    }
+
+    if (p === '/api/craft-margins' && request.method === 'GET') {
+      if (!resolved.ok) return invalidMarketResp();
+      const mId = resolved.market.market_id;
+      const prof = safeStr(url.searchParams.get('prof') || '', 40) || null;
+      const lim = Math.min(60, Math.max(1, Math.trunc(Number(url.searchParams.get('limite')) || 40)));
+      const items = await listarMargenesCrafteo(db, mId, { prof, limite: lim });
+      return jsonResp({ ok: true, market_id: mId, total: items.length, items, fuente: FUENTE_BLIZZARD }, 200, { 'Cache-Control': 'public, max-age=300' });
     }
 
     if (p === '/api/buscar' && request.method === 'GET') {
@@ -1365,8 +1478,64 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
       const mId = resolved.market.market_id;
       const row = await db.prepare('SELECT * FROM items_mercado WHERE market_id = ? AND item_id = ?').bind(mId, Number(mItem[1])).first();
       if (!row) return jsonResp({ error: 'Item no encontrado', market_id: mId }, 404);
-      const det = await obtenerDetalleItem(db, row, 30, mId);
+      const dias = Math.min(30, Math.max(1, Math.trunc(Number(url.searchParams.get('dias')) || 30)));
+      const det = await obtenerDetalleItem(db, row, dias, mId);
       return jsonResp(det, 200, { 'Cache-Control': 'public, max-age=300' });
+    }
+
+    if (p === '/api/export/addon' && request.method === 'GET') {
+      if (!resolved.ok) return invalidMarketResp();
+      const mId = resolved.market.market_id;
+      const { results: itemRows } = await db
+        .prepare('SELECT item_id, nombre, precio_min, precio_med_7d, senal, reset_falso, mejor_compra_bloque, mejor_venta_bloque FROM items_mercado WHERE market_id = ? AND precio_min > 0 ORDER BY item_id ASC')
+        .bind(mId)
+        .all();
+      const { results: histRows } = await db
+        .prepare("SELECT item_id, minimo, bloques_min FROM item_historia_dia WHERE market_id = ? AND dia >= date('now', '-14 days') ORDER BY item_id ASC, dia ASC")
+        .bind(mId)
+        .all();
+      const histByItem = new Map();
+      for (const h of histRows || []) {
+        const k = Number(h.item_id);
+        let rec = histByItem.get(k);
+        if (!rec) {
+          rec = { prices: [], bMin: Array.from({ length: 8 }, () => []) };
+          histByItem.set(k, rec);
+        }
+        if (h.minimo > 0) rec.prices.push(Math.round(Number(h.minimo)));
+        const bm = parseJsonArr(h.bloques_min);
+        if (bm) bm.forEach((v, i) => { if (v > 0) rec.bMin[i].push(Math.round(Number(v))); });
+      }
+      const items = (itemRows || []).map(r => {
+        const h = histByItem.get(Number(r.item_id));
+        const blocks = h
+          ? h.bMin.map(arr => {
+              if (!arr.length) return 0;
+              arr.sort((a, b) => a - b);
+              return arr[Math.floor((arr.length - 1) / 2)];
+            })
+          : [];
+        const sig = r.reset_falso ? 'RESET_FALSO' : (r.senal || 'ESTABLE');
+        return [
+          Number(r.item_id),
+          String(r.nombre || '').replace(/[|\r\n]/g, ' ').trim(),
+          Math.round(Number(r.precio_min || 0)),
+          Math.round(Number(r.precio_med_7d || 0)),
+          sig,
+          r.mejor_compra_bloque || '-',
+          r.mejor_venta_bloque || '-',
+          h ? h.prices.slice(-14) : [],
+          blocks.some(v => v > 0) ? blocks : [],
+        ];
+      });
+      return jsonResp({
+        ok: true,
+        market_id: mId,
+        house_id: resolved.market.house_id,
+        total: items.length,
+        items,
+        fuente: FUENTE_BLIZZARD,
+      }, 200, { 'Cache-Control': 'public, max-age=1800' });
     }
 
     if (assets) {

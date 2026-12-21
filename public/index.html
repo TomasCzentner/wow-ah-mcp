@@ -27,11 +27,25 @@
         "operatingSystem": "Web, MCP",
         "url": "https://wow.czai.dev/",
         "description": "Serverless Multi-AH market intelligence and public read-only Remote MCP for World of Warcraft Forever, separating real auction sales from expirations and fake price resets.",
+        "sameAs": [
+          "https://github.com/TomasCzentner/wow-ah-mcp",
+          "https://czai.dev/systems/wow-ah-mcp/"
+        ],
         "author": {
           "@type": "Person",
           "name": "Tomas Czentner",
           "url": "https://czai.dev"
         }
+      },
+      {
+        "@type": "VideoObject",
+        "name": "wow.czai.dev & WowAhCompanion: Official 55s Architecture Demo",
+        "description": "Live demo of wow.czai.dev Multi-AH market intelligence, Remote MCP server, and passive SavedVariables companion workflow for World of Warcraft Forever.",
+        "contentUrl": "https://youtu.be/5FOSfxItKYY",
+        "embedUrl": "https://www.youtube.com/embed/5FOSfxItKYY",
+        "thumbnailUrl": "https://i.ytimg.com/vi/5FOSfxItKYY/maxresdefault.jpg",
+        "duration": "PT55S",
+        "uploadDate": "2026-12-18"
       },
       {
         "@type": "FAQPage",
@@ -163,23 +177,84 @@
             <span class="kpi-sub" id="kpi-senales-sub">Below 7d median</span>
           </article>
         </div>
+      </section>
 
-        <div class="toolbar" role="search" aria-label="Search and filter items">
-          <div class="search-field">
-            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
-            </svg>
-            <label for="search-input" class="sr-only" id="lbl-search">Search item by name</label>
-            <input type="search" id="search-input" placeholder="Search item (e.g. Dreamfoil, Runecloth, Mooncloth)..." autocomplete="off">
+      <section class="panel macro-panel" id="macro-analytics" aria-labelledby="chart-title">
+        <div class="macro-grid">
+          <div class="macro-cell">
+            <div class="panel-head">
+              <div>
+                <h2 id="chart-title">Daily Market Activity</h2>
+                <p class="muted" id="chart-sub">Gold turnover and daily unit sales across the last 30 days.</p>
+              </div>
+            </div>
+            <div class="svg-wrap" id="market-chart"></div>
+            <div class="chart-tooltip muted" id="market-chart-tip" aria-live="polite"></div>
           </div>
+
+          <div class="macro-cell">
+            <div class="panel-head">
+              <div>
+                <h2 id="scatter-title">Opportunity vs Liquidity</h2>
+                <p class="muted" id="scatter-sub">7-day price deviation vs 24h units sold. Click any dot to inspect.</p>
+              </div>
+            </div>
+            <div class="svg-wrap" id="scatter-chart"></div>
+            <div class="chart-legend" id="scatter-legend"></div>
+            <div class="chart-tooltip muted" id="scatter-chart-tip" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="movers-grid">
+          <div class="mover-col">
+            <h3 id="movers-up-title">Top Gainers (24h)</h3>
+            <ul class="mover-list" id="movers-up-list"></ul>
+          </div>
+          <div class="mover-col">
+            <h3 id="movers-down-title">Top Crashes (24h)</h3>
+            <ul class="mover-list" id="movers-down-list"></ul>
+          </div>
+          <div class="mover-col">
+            <h3 id="sectors-title">Category Gold Share (24h)</h3>
+            <div class="sector-bars" id="sectors-bars"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="toolbar" role="search" aria-label="Search and filter items">
+        <div class="search-field">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <label for="search-input" class="sr-only" id="lbl-search">Search item by name</label>
+          <input type="search" id="search-input" placeholder="Search item (e.g. Dreamfoil)..." autocomplete="off">
+        </div>
+        <button type="button" class="btn btn-ghost mob-filter-btn" id="btn-toggle-filters" aria-expanded="false">Filters</button>
+        <div class="toolbar-extra" id="toolbar-extra">
           <div class="select-field">
             <label for="sector-select" class="sr-only" id="lbl-sector">Filter by category</label>
             <select id="sector-select">
               <option value="">All categories</option>
             </select>
           </div>
+          <div class="select-field">
+            <label for="liq-select" class="sr-only" id="lbl-liq">Minimum liquidity</label>
+            <select id="liq-select">
+              <option value="0">All liquidity</option>
+              <option value="10">10+ sold / 24h</option>
+              <option value="50">50+ sold / 24h</option>
+            </select>
+          </div>
+          <div class="select-field">
+            <label for="group-select" class="sr-only" id="lbl-group">Grouping</label>
+            <select id="group-select">
+              <option value="flat">Flat list</option>
+              <option value="sector">Group by category</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-ghost" id="btn-open-compare" disabled>Compare (0)</button>
         </div>
-      </section>
+      </div>
 
       <section class="panel" aria-labelledby="radar-title">
         <div class="panel-head radar-head">
@@ -192,6 +267,7 @@
             <button type="button" role="tab" class="tab" data-tab="picos" aria-selected="false"><span id="tab-picos-lbl">Peaks</span> <span class="tab-count" id="cnt-picos"></span></button>
             <button type="button" role="tab" class="tab" data-tab="resets" aria-selected="false"><span id="tab-resets-lbl">Fake Resets</span> <span class="tab-count" id="cnt-resets"></span></button>
             <button type="button" role="tab" class="tab" data-tab="volumen" aria-selected="false"><span id="tab-volumen-lbl">Top Volume</span> <span class="tab-count" id="cnt-volumen"></span></button>
+            <button type="button" role="tab" class="tab" data-tab="craft" aria-selected="false"><span id="tab-craft-lbl">Craft Margins</span> <span class="tab-count" id="cnt-craft"></span></button>
           </div>
         </div>
 
@@ -209,24 +285,16 @@
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d24">24h %</button></th>
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-d7">7d %</button></th>
                 <th scope="col" data-type="number" class="num-col"><button type="button" commandfor="tabla-mercado" command="--sort" aria-description="Sortable" id="th-vta">Sold (4h / 24h)</button></th>
+                <th scope="col" id="th-trend">14d</th>
                 <th scope="col" data-type="text" id="th-state">Status</th>
+                <th scope="col" id="th-cmp">Cmp</th>
               </tr>
             </thead>
             <tbody id="tabla-body">
-              <tr><td colspan="8" class="empty-cell">Loading market data...</td></tr>
+              <tr><td colspan="10" class="empty-cell">Loading market data...</td></tr>
             </tbody>
           </table>
         </div>
-      </section>
-
-      <section class="panel chart-panel" aria-labelledby="chart-title">
-        <div class="panel-head">
-          <div>
-            <h2 id="chart-title">Daily Market Activity</h2>
-            <p class="muted" id="chart-sub">Daily gold volume index (base 100 at window start).</p>
-          </div>
-        </div>
-        <div class="svg-wrap" id="market-chart"></div>
       </section>
     </div>
 
@@ -291,14 +359,15 @@
           <div class="guide-links">
             <a href="/llms.txt" target="_blank" rel="noopener" class="btn btn-ghost">/llms.txt</a>
             <a href="/api/markets" target="_blank" rel="noopener" class="btn btn-ghost">/api/markets</a>
+            <a href="https://youtu.be/5FOSfxItKYY" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" id="g-demo-video-link">Watch 55s Demo</a>
             <a href="https://czai.dev" target="_blank" rel="noopener" class="btn btn-primary" id="g-portfolio-link">czai.dev AI Labs</a>
           </div>
         </article>
       </div>
 
       <details class="power-mode" id="power-mode-box">
-        <summary id="power-mode-summary">Optional Power Mode: In-Game Companion Addon (Coming in Phase 2B)</summary>
-        <p class="muted" id="power-mode-body">No addon is required to use wow.czai.dev or the Remote MCP. For players who want an in-game checklist, an optional open-source MIT companion addon (WowAhCompanion) is in preparation with 1:1 click-assist for Auction House searches, Vendor quantity prep, and Profession recipe selection (zero automation, 100% Blizzard ToS compliant).</p>
+        <summary id="power-mode-summary">Optional Power Mode: WowAhCompanion In-Game Charts &amp; Checklist (/wowah)</summary>
+        <p class="muted" id="power-mode-body">No addon is required to use wow.czai.dev or the Remote MCP. For players who want charts and 1:1 click-assist directly inside WoW Forever, the optional MIT addon WowAhCompanion renders native price curves, 7-day medians, 3h sell-window bars, and tooltip enrichment via /wowah (zero memory reading, zero automation).</p>
       </details>
 
       <section class="walkthrough-section" aria-labelledby="wt-title">
@@ -328,11 +397,25 @@
         <p class="muted" id="dlg-item-sub">-</p>
       </div>
       <div class="dlg-head-actions">
+        <button type="button" class="btn btn-primary" id="dlg-copy-wowah">Copy /wowah Chart</button>
         <a id="dlg-wowhead" href="#" target="_blank" rel="noopener" class="btn btn-ghost">Wowhead Forever</a>
         <button type="button" class="btn btn-ghost" id="dlg-close">Close</button>
       </div>
     </div>
     <div id="dlg-body" class="dlg-body"></div>
+  </dialog>
+
+  <dialog id="compare-dialog" closedby="any" aria-labelledby="cmp-dlg-title">
+    <div class="dlg-head">
+      <div class="dlg-title-wrap">
+        <h2 id="cmp-dlg-title">Multi-Item Price Comparator</h2>
+        <p class="muted" id="cmp-dlg-sub">Compare normalized % trajectories or unit gold prices across 2 to 4 items.</p>
+      </div>
+      <div class="dlg-head-actions">
+        <button type="button" class="btn btn-ghost" id="cmp-dlg-close">Close</button>
+      </div>
+    </div>
+    <div id="cmp-dlg-body" class="dlg-body"></div>
   </dialog>
 
   <dialog id="walkthrough-dialog" closedby="any" aria-labelledby="wt-dlg-title">

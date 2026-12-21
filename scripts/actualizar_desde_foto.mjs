@@ -132,6 +132,7 @@ export function generarSqlDesdeFoto(fotoCompacta, { marketId = null } = {}) {
       + `ON CONFLICT(market_id, item_id) DO UPDATE SET `
       + `precio_min = excluded.precio_min, `
       + `publicadas = excluded.publicadas, `
+      + `ventas_4h = CASE WHEN excluded.actualizado_t > items_mercado.actualizado_t THEN ROUND(COALESCE(items_mercado.ventas_4h, 0) * 0.75 + MAX(0, COALESCE(items_mercado.publicadas, excluded.publicadas) - excluded.publicadas)) ELSE items_mercado.ventas_4h END, `
       + `delta_7d = CASE WHEN items_mercado.precio_med_7d > 0 THEN ROUND(((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d, 2) ELSE items_mercado.delta_7d END, `
       + `reset_falso = CASE `
       + `WHEN items_mercado.precio_med_7d > 0 AND (((excluded.precio_min - items_mercado.precio_med_7d) * 100.0) / items_mercado.precio_med_7d) >= 500 THEN 1 `
@@ -168,12 +169,31 @@ export function generarSqlDesdeFoto(fotoCompacta, { marketId = null } = {}) {
       + `maximo_min = MAX(COALESCE(item_historia_dia.maximo_min, excluded.maximo_min), excluded.maximo_min), `
       + `cierre = excluded.cierre, `
       + `publicadas = excluded.publicadas, `
+      + `ventas = COALESCE(item_historia_dia.ventas, 0) + MAX(0, COALESCE(item_historia_dia.publicadas, excluded.publicadas) - excluded.publicadas), `
+      + `oro_ventas = COALESCE(item_historia_dia.oro_ventas, 0) + (MAX(0, COALESCE(item_historia_dia.publicadas, excluded.publicadas) - excluded.publicadas) * excluded.minimo), `
+      + `bloques_ventas = json_set(COALESCE(item_historia_dia.bloques_ventas, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]', COALESCE(CAST(json_extract(COALESCE(item_historia_dia.bloques_ventas, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]') AS INTEGER), 0) + MAX(0, COALESCE(item_historia_dia.publicadas, excluded.publicadas) - excluded.publicadas)), `
       + `bloques_min = json_set(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]', `
       + `CASE WHEN CAST(json_extract(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]') AS INTEGER) > 0 `
       + `THEN MIN(CAST(json_extract(COALESCE(item_historia_dia.bloques_min, '[0,0,0,0,0,0,0,0]'), '$[${bloqueIdx}]') AS INTEGER), excluded.minimo) `
       + `ELSE excluded.minimo END);`
     );
   }
+
+  // Recomputar resumen diario (ventas_totales, oro_total, indice) y delta_24h desde item_historia_dia
+  stmts.push(
+    `UPDATE mercado_resumen_dia SET `
+    + `ventas_totales = COALESCE((SELECT SUM(ventas) FROM item_historia_dia WHERE market_id = '${mId}' AND dia = '${diaIso}'), 0), `
+    + `oro_total = COALESCE((SELECT SUM(oro_ventas) FROM item_historia_dia WHERE market_id = '${mId}' AND dia = '${diaIso}'), 0), `
+    + `indice = COALESCE((SELECT ROUND((SUM(h.oro_ventas) * 100.0) / MAX(1, COALESCE((SELECT r0.oro_total FROM mercado_resumen_dia r0 WHERE r0.market_id = '${mId}' AND r0.oro_total > 0 AND r0.dia < '${diaIso}' ORDER BY r0.dia ASC LIMIT 1), SUM(h.oro_ventas))), 2) FROM item_historia_dia h WHERE h.market_id = '${mId}' AND h.dia = '${diaIso}'), 100.0) `
+    + `WHERE market_id = '${mId}' AND dia = '${diaIso}';`
+  );
+  stmts.push(
+    `UPDATE items_mercado SET `
+    + `delta_24h = COALESCE((SELECT ROUND(((items_mercado.precio_min - y.minimo) * 100.0) / y.minimo, 2) FROM item_historia_dia y WHERE y.market_id = '${mId}' AND y.item_id = items_mercado.item_id AND y.dia = date('${diaIso}', '-1 day') AND y.minimo > 0), delta_24h), `
+    + `ventas_24h = MAX(ventas_24h, COALESCE((SELECT t.ventas FROM item_historia_dia t WHERE t.market_id = '${mId}' AND t.item_id = items_mercado.item_id AND t.dia = '${diaIso}'), 0)), `
+    + `oro_24h = MAX(oro_24h, COALESCE((SELECT t.oro_ventas FROM item_historia_dia t WHERE t.market_id = '${mId}' AND t.item_id = items_mercado.item_id AND t.dia = '${diaIso}'), 0)) `
+    + `WHERE market_id = '${mId}';`
+  );
 
   // Marcar agotados (publicadas = 0) y cumplir retencion <= 30 dias (incluye TTL 30d en mcp_uso)
   stmts.push(`UPDATE items_mercado SET publicadas = 0, actualizado_t = ${tRound} WHERE market_id = '${mId}' AND actualizado_t < ${tRound} AND publicadas > 0;`);

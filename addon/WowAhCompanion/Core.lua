@@ -16,6 +16,7 @@ local C = {
   craftManual = {},
   rawOrder = "",
   tab = "buy",
+  chartItemId = nil,
   rows = {},
 }
 
@@ -546,14 +547,24 @@ barFill:SetColorTexture(0.88, 0.71, 0.18, 1)
 barFill:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -142)
 barFill:SetSize(1, 6)
 
--- Tabs (Buy | Craft)
+-- Tabs (Buy | Craft | Chart)
 local buyTab = makeButton(frame, 88, 24, "Buy", nil)
 buyTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -156)
 
 local craftTab = makeButton(frame, 88, 24, "Craft", nil)
 craftTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 110, -156)
 
+local chartTab = makeButton(frame, 88, 24, "Chart", nil)
+chartTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 204, -156)
+
 makeRule(frame, 16, -182, 608)
+
+local WC = rawget(_G, "WowAhCharts")
+local chartPanel = WC and WC.CreatePanel and WC.CreatePanel(frame, function(itemId)
+  C.chartItemId = itemId
+  C.tab = "chart"
+  refreshUI()
+end) or nil
 
 -- Column Header Row
 local colHeader = CreateFrame("Frame", nil, frame)
@@ -671,6 +682,7 @@ refreshUI = function()
   for _, r in ipairs(C.rows) do r:Hide() end
   paintButton(buyTab, C.tab == "buy")
   paintButton(craftTab, C.tab == "craft")
+  paintButton(chartTab, C.tab == "chart")
 
   -- Update summary cards
   local buyMissingItems, buyReadyItems = 0, 0
@@ -705,6 +717,18 @@ refreshUI = function()
     t:ClearAllPoints()
     t:SetText("")
   end
+  if C.tab == "chart" then
+    colHeader:Hide()
+    scroll:Hide()
+    if chartPanel then
+      chartPanel:Show()
+      chartPanel:Render(C.chartItemId or (WowAhCompanionDB and WowAhCompanionDB.lastChartId))
+    end
+    return
+  end
+  if chartPanel then chartPanel:Hide() end
+  colHeader:Show()
+  scroll:Show()
   local y = -2
   if C.tab == "buy" then
     colTexts[1]:SetText("Item"); colTexts[1]:SetPoint("LEFT", colHeader, "LEFT", 68, 0)
@@ -812,9 +836,25 @@ end
 
 buyTab:SetScript("OnClick", function() C.tab = "buy"; refreshUI() end)
 craftTab:SetScript("OnClick", function() C.tab = "craft"; refreshUI() end)
+chartTab:SetScript("OnClick", function() C.tab = "chart"; refreshUI() end)
 
 local function loadOrderFromBox()
-  local ok, err = parseT2(edit:GetText())
+  local raw = edit:GetText()
+  if WC and WC.ParsePayload and type(raw) == "string" and string.find(raw, "!WCHART", 1, true) then
+    local entry, perr = WC.ParsePayload(raw)
+    if not entry then
+      orderTitle:SetText("|cffff5555" .. (perr or "Chart parse error") .. "|r")
+      return
+    end
+    edit:SetText("")
+    edit:ClearFocus()
+    C.chartItemId = entry.itemId
+    C.tab = "chart"
+    orderTitle:SetText("Chart: " .. entry.name)
+    refreshUI()
+    return
+  end
+  local ok, err = parseT2(raw)
   if not ok then
     orderTitle:SetText("|cffff5555" .. (err or "Parse error") .. "|r")
     return
@@ -879,7 +919,35 @@ ev:RegisterEvent("TRADE_SKILL_SHOW")
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:RegisterEvent("ITEM_DATA_LOAD_RESULT")
 ev:RegisterEvent("CHAT_MSG_LOOT")
+ev:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
 ev:SetScript("OnEvent", function(_, event, arg1)
+  if event == "PLAYER_LOGIN" and WC then
+    if WC.InitMarketData then WC.InitMarketData() end
+    if WC.AttachTooltip then WC.AttachTooltip() end
+    if hooksecurefunc and HandleModifiedItemClick then
+      pcall(hooksecurefunc, "HandleModifiedItemClick", function(link)
+        if not frame:IsShown() or type(link) ~= "string" then return end
+        local id = tonumber(string.match(link, "item:(%d+)"))
+        if id and WC.GetItemData and WC.GetItemData(id) then
+          C.chartItemId = id
+          C.tab = "chart"
+          refreshUI()
+        end
+      end)
+    end
+  end
+  if event == "AUCTION_ITEM_LIST_UPDATE" and WC and WC.RecordScanPrice and GetNumAuctionItems and GetAuctionItemInfo and GetAuctionItemLink then
+    local shown = GetNumAuctionItems("list") or 0
+    for i = 1, math.min(50, shown) do
+      local name, _, count, _, _, _, _, _, _, buyoutPrice = GetAuctionItemInfo("list", i)
+      local link = GetAuctionItemLink("list", i)
+      local itemId = link and tonumber(string.match(link, "item:(%d+)"))
+      if itemId and buyoutPrice and buyoutPrice > 0 and count and count > 0 then
+        WC.RecordScanPrice(itemId, math.floor(buyoutPrice / count), name)
+      end
+    end
+    return
+  end
   if event == "TRADE_SKILL_SHOW" then
     scanKnownRecipes()
     return

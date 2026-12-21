@@ -8,6 +8,8 @@ Optional lightweight companion addon for **wow.czai.dev** / **wow-ah-mcp**.
    - **Auction House open:** click a Buy row to search the item in the AH.
    - **Vendor NPC open:** click a Buy row to purchase the needed vendor quantity.
    - **Profession window open:** click a Craft row to open the exact recipe and pre-fill the count (you click Create manually).
+3. **Native In-Game Price Charts (`Chart` tab in `/wowah`, v2.1.0):** paste a `!WCHART|v1|...` payload from `wow.czai.dev` (`Copy /wowah Chart`) or browse the AH to view native 14-day price curves, 7-day median line, semantic buy/sell zones, and 3-hour intraday bars directly inside WoW Forever.
+4. **Optional Item Tooltip Enrichment:** displays 7-day median, % vs median, and best buy/sell 3h windows on item tooltips for items loaded in `WowAhCompanionDB` or optional `WowAhMarketData`.
 
 ## Blizzard ToS & Security Guarantee
 - 100% open-source readable Lua (MIT License, no obfuscation).

@@ -1,12 +1,14 @@
-// verificar_publicable.mjs -- Scans the package for secrets, PII, local filesystem paths, emails, or emojis.
+// verificar_publicable.mjs -- Scans the package for secrets, PII, local paths, emojis, and CurseForge/Wago/Blizzard compliance.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ = path.resolve(AQUI, '..');
 const IGNORAR_DIRS = new Set(['node_modules', '.wrangler', '.git']);
-const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.gif', '.woff2']);
+const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.gif', '.woff2', '.zip']);
+const FORBIDDEN_ADDON_EXTS = new Set(['.exe', '.dll', '.bat', '.ps1', '.sh', '.cmd', '.vbs', '.scr', '.msi']);
 
 const EXTRA = String(process.env.PRIVATE_PII_PATTERNS || '')
   .split(',')
@@ -38,6 +40,7 @@ function listarArchivos(dir) {
 }
 
 const hallazgos = [];
+const warnings = [];
 for (const file of listarArchivos(RAIZ)) {
   const rel = path.relative(RAIZ, file).replace(/\\/g, '/');
   if (rel === 'scripts/verificar_publicable.mjs') continue;
@@ -50,10 +53,81 @@ for (const file of listarArchivos(RAIZ)) {
   }
 }
 
+// CurseForge / Wago / Blizzard ToS Addon Compliance
+const addonDir = path.join(RAIZ, 'addon', 'WowAhCompanion');
+if (fs.existsSync(addonDir)) {
+  for (const file of listarArchivos(addonDir)) {
+    const ext = path.extname(file).toLowerCase();
+    const rel = path.relative(RAIZ, file).replace(/\\/g, '/');
+    if (FORBIDDEN_ADDON_EXTS.has(ext)) {
+      hallazgos.push(`${rel}: forbidden executable/script extension "${ext}"`);
+    }
+    if (ext === '.lua') {
+      const luaTxt = fs.readFileSync(file, 'utf8');
+      if (/\b(?:loadstring|RunScript)\s*\(/i.test(luaTxt)) {
+        hallazgos.push(`${rel}: forbidden dynamic Lua execution (loadstring/RunScript)`);
+      }
+    }
+  }
+
+  const tocPath = path.join(addonDir, 'WowAhCompanion.toc');
+  if (!fs.existsSync(tocPath)) {
+    hallazgos.push('addon/WowAhCompanion/WowAhCompanion.toc: missing .toc file');
+  } else {
+    const toc = fs.readFileSync(tocPath, 'utf8');
+    if (!/^##\s*Interface:\s*16001\b/m.test(toc)) {
+      hallazgos.push('WowAhCompanion.toc: must declare "## Interface: 16001" for WoW Forever');
+    }
+    const entries = toc.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+    for (const ent of entries) {
+      if (!fs.existsSync(path.join(addonDir, ent))) {
+        hallazgos.push(`WowAhCompanion.toc: listed file "${ent}" not found in addon/WowAhCompanion/`);
+      }
+    }
+  }
+}
+
+// Validate CurseForge / Wago listing copy
+const listingPath = path.join(RAIZ, 'docs', 'LISTING_CURSEFORGE_WAGO.md');
+if (fs.existsSync(listingPath)) {
+  const listing = fs.readFileSync(listingPath, 'utf8');
+  if (!listing.includes('/wowah')) {
+    hallazgos.push('docs/LISTING_CURSEFORGE_WAGO.md: must document /wowah command');
+  }
+  const paras = listing.split(/\r?\n\r?\n/).map(p => p.trim()).filter(p => p && !p.startsWith('#'));
+  if (paras[0] && /https?:\/\//i.test(paras[0])) {
+    hallazgos.push('docs/LISTING_CURSEFORGE_WAGO.md: external links must be at the bottom, never in the first paragraph');
+  }
+  if (!listing.includes('https://wow.czai.dev')) {
+    hallazgos.push('docs/LISTING_CURSEFORGE_WAGO.md: missing footer link to https://wow.czai.dev');
+  }
+}
+
+// Optional --zip <path> audit
+const zipIdx = process.argv.indexOf('--zip');
+if (zipIdx >= 0 && process.argv[zipIdx + 1]) {
+  const zipPath = path.resolve(process.argv[zipIdx + 1]);
+  if (!fs.existsSync(zipPath)) {
+    hallazgos.push(`Zip not found: ${zipPath}`);
+  } else {
+    const mb = fs.statSync(zipPath).size / (1024 * 1024);
+    if (mb > 100) hallazgos.push(`Zip exceeds 100 MB CurseForge/Wago limit (${mb.toFixed(2)} MB)`);
+    else if (mb > 10) warnings.push(`Zip exceeds 10 MB soft threshold (${mb.toFixed(2)} MB)`);
+    const out = execFileSync('py', ['-3.11', '-c', `import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); print("\\n".join(z.namelist()))`, zipPath], { encoding: 'utf8' });
+    for (const name of out.split(/\r?\n/).filter(Boolean)) {
+      const ext = path.extname(name).toLowerCase();
+      if (FORBIDDEN_ADDON_EXTS.has(ext)) {
+        hallazgos.push(`Zip contains forbidden file: ${name}`);
+      }
+    }
+  }
+}
+
+for (const w of warnings) console.warn('[!]', w);
 if (hallazgos.length) {
-  console.error('[X] Publish safety scan failed:');
+  console.error('[X] Publish & Compliance scan failed:');
   for (const h of hallazgos) console.error('  -', h);
   process.exit(1);
 }
 
-console.log('[OK] verificar_publicable.mjs: 0 secrets, 0 PII, 0 local paths, 0 emojis.');
+console.log('[OK] verificar_publicable.mjs: 0 secrets, 0 PII, 0 local paths, 0 emojis, CurseForge/Wago/Blizzard compliance OK.');

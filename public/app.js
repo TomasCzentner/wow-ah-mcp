@@ -1,3 +1,12 @@
+import {
+  renderSparkline,
+  renderDailyActivityChart,
+  renderScatterChart,
+  renderMoversAndSectors,
+  renderItemHistoryChart,
+  renderCompareChart,
+} from './charts.js';
+
 const urlParams = new URLSearchParams(window.location.search);
 
 function detectInitialLang() {
@@ -19,6 +28,15 @@ const state = {
   tab: 'valles',
   q: '',
   sector: '',
+  minLiq: 0,
+  groupBy: 'flat',
+  compareIds: [],
+  craftMargins: null,
+  itemDays: 30,
+  itemIdOpen: null,
+  compareDays: 30,
+  compareMode: 'pct',
+  currentWowahPayload: '',
   client: 'chatgpt',
 };
 
@@ -39,15 +57,16 @@ const COPY = {
     kpiOroSub: n => `${n} units sold`,
     kpiSenales: 'Real dips today',
     kpiSenalesSub: n => `${n} fake reset alerts`,
-    searchPh: 'Search item (e.g. Dreamfoil, Runecloth, Mooncloth)...',
+    searchPh: 'Search item (e.g. Dreamfoil)...',
     allCats: 'All categories',
     radarTitle: 'Market Radar',
-    tabs: { valles: 'Dips', picos: 'Peaks', resets: 'Fake Resets', volumen: 'Top Volume' },
+    tabs: { valles: 'Dips', picos: 'Peaks', resets: 'Fake Resets', volumen: 'Top Volume', craft: 'Craft Margins' },
     tabDescs: {
       valles: 'Items trading below their 7-day median with active sales.',
       picos: 'Items rising above their 7-day median with confirmed sales.',
       resets: 'Alerts: inflated minimum prices without recent sales support.',
       volumen: 'Items with highest gold turnover in the last 24 hours.',
+      craft: 'Profitable profession recipes after the 5% AH cut with active 24h sales.',
     },
     topOf: (shown, total) => `Top ${shown} of ${total} items trading below their 7-day median with active sales.`,
     filteredDesc: 'Filtered results across all tracked items in this auction house.',
@@ -59,8 +78,29 @@ const COPY = {
       ESTABLE: { label: 'Stable', title: 'Inside normal weekly price range' },
     },
     chartTitle: 'Daily Market Activity',
-    chartSub: 'Daily gold volume index (base 100 at window start).',
+    chartSub: 'Gold turnover and daily unit sales across the last 30 days.',
     chartEmpty: 'Not enough daily series data yet.',
+    scatterTitle: 'Opportunity vs Liquidity',
+    scatterSub: '7-day price deviation vs 24h units sold. Click any dot to inspect.',
+    moversUpTitle: 'Top Gainers (24h)',
+    moversDownTitle: 'Top Crashes (24h)',
+    sectorsTitle: 'Category Gold Share (24h)',
+    unitsShort: 'sold',
+    listingsShort: 'listed',
+    liqOpts: ['All liquidity', '10+ sold / 24h', '50+ sold / 24h'],
+    groupOpts: ['Flat list', 'Group by category'],
+    compareBtn: n => `Compare (${n})`,
+    compareTitle: 'Multi-Item Price Comparator',
+    compareSub: 'Compare normalized % trajectories or unit gold prices across 2 to 4 items.',
+    filtersBtn: 'Filters',
+    copyWowah: 'Copy /wowah Chart',
+    copiedWowah: 'Copied for /wowah!',
+    itemChartAria: 'Item price and sales history chart',
+    craftBreakTitle: 'Crafting Margin Breakdown (after 5% AH cut)',
+    craftCostLbl: 'Material cost',
+    craftNetLbl: 'Net sale (-5%)',
+    craftProfitLbl: 'Net profit',
+    rawTableSummary: 'Show exact 3-hour table',
     emptyRows: 'No items match this filter yet.',
     noDataYet: 'First hourly snapshot for this house is queued in the edge pipeline.',
     guiaTitle: 'Guide & Remote MCP Integration',
@@ -77,6 +117,7 @@ const COPY = {
     gLocalTitle: '3. Pair With Local Game Data (Read-Only)',
     gLocalSub: 'Your AI assistant combines live cloud market signals with your character SavedVariables (never modifying game files) or 4 quick questions in web chat.',
     gAxTitle: '4. Multi-AH API, /llms.txt & Open Source',
+    gDemoVideoLink: 'Watch 55s Demo',
     gAxItems: [
       '<strong>Agent-ready discovery:</strong> /llms.txt exposes REST endpoints, Multi-AH identifiers, and MCP tools for autonomous agents.',
       '<strong>Portable Layer 2 skill:</strong> the wow-ah-copilot skill teaches Claude, Codex, Cursor, Antigravity, and ChatGPT to ask for your house, read Auctionator, Baganator, or WowMcp in read-only mode, and compute net margins after the 5% AH cut.',
@@ -107,8 +148,8 @@ const COPY = {
     dlgBlockMin: 'Typical lowest price',
     dlgBlockSales: 'Units sold',
     dlgBlocksAccumulating: 'Collecting hourly 3-hour intraday data for this item...',
-    powerModeSummary: 'Optional Power Mode: In-Game Companion Addon (Coming in Phase 2B)',
-    powerModeBody: 'No addon is required to use wow.czai.dev or the Remote MCP. For players who want an in-game checklist, an optional open-source MIT companion addon (WowAhCompanion) is in preparation with 1:1 click-assist for Auction House searches, Vendor quantity prep, and Profession recipe selection (zero automation, 100% Blizzard ToS compliant).',
+    powerModeSummary: 'Optional Power Mode: WowAhCompanion In-Game Charts & Checklist (/wowah)',
+    powerModeBody: 'No addon is required to use wow.czai.dev or the Remote MCP. For players who want charts and 1:1 click-assist directly inside WoW Forever, the optional MIT addon WowAhCompanion renders native price curves, 7-day medians, 3h sell-window bars, and tooltip enrichment via /wowah (zero memory reading, zero automation).',
     clientNotes: {
       chatgpt: 'ChatGPT Plus: open chatgpt.com on desktop -> Settings -> Apps & Connectors -> Advanced -> enable Developer Mode, then add https://wow.czai.dev/mcp (no OAuth). Note: ChatGPT mobile/chat may tell you MCP is Business-only unless Developer Mode is enabled on web first. On ChatGPT Free, use wow.czai.dev directly or Claude Web/Mobile.',
       'claude-web': 'Claude Web & Mobile: open Settings -> Connectors -> Add custom connector with https://wow.czai.dev/mcp (no OAuth). Zero PC, zero JSON, zero downloads.',
@@ -164,15 +205,16 @@ const COPY = {
     kpiOroSub: n => `${n} unidades vendidas`,
     kpiSenales: 'Oportunidades hoy',
     kpiSenalesSub: n => `${n} alertas de reset falso`,
-    searchPh: 'Buscar \u00edtem (ej. Dreamfoil, Runecloth, Mooncloth)...',
+    searchPh: 'Buscar \u00edtem (ej. Dreamfoil)...',
     allCats: 'Todos los sectores',
     radarTitle: 'Radar del mercado',
-    tabs: { valles: 'Oportunidades', picos: 'En alza', resets: 'Reset falso', volumen: 'M\u00e1s movidos' },
+    tabs: { valles: 'Oportunidades', picos: 'En alza', resets: 'Reset falso', volumen: 'M\u00e1s movidos', craft: 'M\u00e1rgenes Craft' },
     tabDescs: {
       valles: '\u00cdtems por debajo de su mediana semanal con demanda activa.',
       picos: '\u00cdtems subiendo de precio con ventas reales confirmadas.',
       resets: 'Alertas: precio inflado sin respaldo de ventas recientes.',
       volumen: '\u00cdtems con mayor movimiento de oro en las \u00faltimas 24 horas.',
+      craft: 'Recetas rentables descontando el 5% de comisi\u00f3n AH con ventas reales en 24h.',
     },
     topOf: (shown, total) => `Top ${shown} de ${total} \u00edtems debajo de su mediana semanal con demanda activa.`,
     filteredDesc: 'Resultados filtrados sobre todo el mercado monitoreado.',
@@ -184,8 +226,29 @@ const COPY = {
       ESTABLE: { label: 'Estable', title: 'Dentro de su rango semanal habitual' },
     },
     chartTitle: 'Actividad diaria del mercado',
-    chartSub: '\u00cdndice de volumen diario (base 100 al inicio de la ventana).',
+    chartSub: 'Oro movido y ventas diarias estimadas en los \u00faltimos 30 d\u00edas.',
     chartEmpty: 'Sin serie diaria suficiente todav\u00eda.',
+    scatterTitle: 'Oportunidad vs Liquidez',
+    scatterSub: 'Desv\u00edo vs mediana 7d contra ventas en 24h. Toc\u00e1 cualquier punto.',
+    moversUpTitle: 'Mayores subas (24h)',
+    moversDownTitle: 'Mayores ca\u00eddas (24h)',
+    sectorsTitle: 'Oro movido por categor\u00eda (24h)',
+    unitsShort: 'vendidas',
+    listingsShort: 'pub.',
+    liqOpts: ['Toda liquidez', '10+ vendidas / 24h', '50+ vendidas / 24h'],
+    groupOpts: ['Lista plana', 'Agrupar por categor\u00eda'],
+    compareBtn: n => `Comparar (${n})`,
+    compareTitle: 'Comparador multi-\u00edtem',
+    compareSub: 'Compar\u00e1 curvas normalizadas (%) o precio en oro entre 2 y 4 \u00edtems.',
+    filtersBtn: 'Filtros',
+    copyWowah: 'Copiar gr\u00e1fico /wowah',
+    copiedWowah: '\u00a1Copiado para /wowah!',
+    itemChartAria: 'Gr\u00e1fico hist\u00f3rico de precio y ventas del \u00edtem',
+    craftBreakTitle: 'Desglose de margen de crafteo (-5% AH)',
+    craftCostLbl: 'Costo materiales',
+    craftNetLbl: 'Venta neta (-5%)',
+    craftProfitLbl: 'Ganancia neta',
+    rawTableSummary: 'Ver tabla exacta por bloque 3h',
     emptyRows: 'No hay \u00edtems para este filtro.',
     noDataYet: 'La primera foto horaria de esta casa est\u00e1 en cola en el pipeline.',
     guiaTitle: 'Gu\u00eda y Conexi\u00f3n Remote MCP',
@@ -202,6 +265,7 @@ const COPY = {
     gLocalTitle: '3. Cruzar con tus datos locales (Solo lectura)',
     gLocalSub: 'Tu IA combina se\u00f1ales de mercado en la nube con tus SavedVariables locales (sin editar archivos del juego) o con 4 preguntas r\u00e1pidas en chat web.',
     gAxTitle: '4. API Multi-AH, /llms.txt y Open Source',
+    gDemoVideoLink: 'Ver demo 55s',
     gAxItems: [
       '<strong>Descubrimiento para agentes:</strong> /llms.txt describe endpoints REST, market_id disponibles y tools MCP.',
       '<strong>Skill portable Capa 2:</strong> wow-ah-copilot ense\u00f1a a Claude, Codex, Cursor, Antigravity y ChatGPT a consultar tu casa, leer Auctionator, Baganator o WowMcp en solo lectura y descontar el 5% de comisi\u00f3n AH.',
@@ -232,8 +296,8 @@ const COPY = {
     dlgBlockMin: 'Precio m\u00ednimo t\u00edpico',
     dlgBlockSales: 'Unidades vendidas',
     dlgBlocksAccumulating: 'Acumulando datos horarios de 3 horas para este \u00edtem...',
-    powerModeSummary: 'Modo Avanzado Opcional: Addon Compa\u00f1ero en el Juego (Pr\u00f3ximamente en Fase 2B)',
-    powerModeBody: 'No hace falta ning\u00fan addon para usar wow.czai.dev ni el Remote MCP. Para quienes quieran checklist in-game, estamos preparando un addon MIT opcional (WowAhCompanion) con asistencia 1:1 por clic humano en Subasta, Vendedor NPC y Profesi\u00f3n (cero automatizaci\u00f3n, 100% compatible con ToS de Blizzard).',
+    powerModeSummary: 'Modo Avanzado Opcional: Addon WowAhCompanion con Gr\u00e1ficos In-Game (/wowah)',
+    powerModeBody: 'No hace falta ning\u00fan addon para usar wow.czai.dev ni el Remote MCP. Para quienes quieran gr\u00e1ficos nativos y checklist 1:1 dentro de WoW Forever, el addon MIT opcional WowAhCompanion dibuja curvas de precio, mediana 7d, barras por franja 3h y datos en tooltip con /wowah (cero lectura de memoria, cero automatizaci\u00f3n).',
     clientNotes: {
       chatgpt: 'ChatGPT Plus: entr\u00e1 a chatgpt.com desde PC -> Settings -> Apps & Connectors -> Advanced -> activ\u00e1 Developer Mode y agreg\u00e1 https://wow.czai.dev/mcp (sin OAuth). Nota: la app m\u00f3vil suele decir que MCP es solo Business/Enterprise si no activaste Developer Mode antes en la web. En ChatGPT Free us\u00e1 wow.czai.dev directo o Claude Web/Mobile.',
       'claude-web': 'Claude Web y M\u00f3vil: abr\u00ed Settings -> Connectors -> Add custom connector con https://wow.czai.dev/mcp (sin OAuth). Cero PC, cero JSON, cero descargas.',
@@ -473,6 +537,16 @@ function applyLanguageStatic() {
   document.getElementById('tab-picos-lbl').textContent = c.tabs.picos;
   document.getElementById('tab-resets-lbl').textContent = c.tabs.resets;
   document.getElementById('tab-volumen-lbl').textContent = c.tabs.volumen;
+  document.getElementById('tab-craft-lbl').textContent = c.tabs.craft;
+
+  const liqSel = document.getElementById('liq-select');
+  if (liqSel && c.liqOpts) [...liqSel.options].forEach((o, i) => { if (c.liqOpts[i]) o.textContent = c.liqOpts[i]; });
+  const grpSel = document.getElementById('group-select');
+  if (grpSel && c.groupOpts) [...grpSel.options].forEach((o, i) => { if (c.groupOpts[i]) o.textContent = c.groupOpts[i]; });
+  const cmpOpenBtn = document.getElementById('btn-open-compare');
+  if (cmpOpenBtn) cmpOpenBtn.textContent = c.compareBtn(state.compareIds.length);
+  const fltBtn = document.getElementById('btn-toggle-filters');
+  if (fltBtn) fltBtn.textContent = c.filtersBtn;
 
   document.getElementById('th-item').textContent = c.th.item;
   document.getElementById('th-sector').textContent = c.th.sector;
@@ -485,6 +559,15 @@ function applyLanguageStatic() {
 
   document.getElementById('chart-title').textContent = c.chartTitle;
   document.getElementById('chart-sub').textContent = c.chartSub;
+  document.getElementById('scatter-title').textContent = c.scatterTitle;
+  document.getElementById('scatter-sub').textContent = c.scatterSub;
+  document.getElementById('movers-up-title').textContent = c.moversUpTitle;
+  document.getElementById('movers-down-title').textContent = c.moversDownTitle;
+  document.getElementById('sectors-title').textContent = c.sectorsTitle;
+  document.getElementById('dlg-copy-wowah').textContent = c.copyWowah;
+  document.getElementById('cmp-dlg-title').textContent = c.compareTitle;
+  document.getElementById('cmp-dlg-sub').textContent = c.compareSub;
+  document.getElementById('cmp-dlg-close').textContent = c.closeBtn;
 
   document.getElementById('guia-title').textContent = c.guiaTitle;
   document.getElementById('guia-sub').textContent = c.guiaSub;
@@ -496,6 +579,8 @@ function applyLanguageStatic() {
   document.getElementById('g-local-sub').textContent = c.gLocalSub;
   document.getElementById('g-ax-title').textContent = c.gAxTitle;
   renderStrongList(document.getElementById('g-ax-list'), c.gAxItems);
+  const demoVideoLink = document.getElementById('g-demo-video-link');
+  if (demoVideoLink) demoVideoLink.textContent = c.gDemoVideoLink;
   document.getElementById('btn-copy-client').textContent = c.copyBtn;
   document.getElementById('btn-copy-prompt').textContent = c.copyBtn;
   document.getElementById('dlg-close').textContent = c.closeBtn;
@@ -567,80 +652,82 @@ function switchView(viewName) {
 }
 
 function renderMarketChart(serie) {
-  const host = document.getElementById('market-chart');
-  if (!serie || serie.length < 2) {
-    host.replaceChildren(el('p', 'muted', t().chartEmpty));
-    return;
-  }
-  const w = 860, h = 165, padX = 30, padY = 24;
-  const vals = serie.map(d => Number(d.indice || 100));
-  const min = Math.min(...vals) * 0.94;
-  const max = Math.max(...vals) * 1.06 || 106;
-  const xAt = i => padX + (i / (serie.length - 1)) * (w - padX * 2);
-  const yAt = v => h - padY - ((v - min) / Math.max(1, max - min)) * (h - padY * 2);
-  const pts = serie.map((d, i) => `${xAt(i).toFixed(1)},${yAt(Number(d.indice || 100)).toFixed(1)}`).join(' ');
-  const areaPts = `${xAt(0).toFixed(1)},${(h - padY).toFixed(1)} ${pts} ${xAt(serie.length - 1).toFixed(1)},${(h - padY).toFixed(1)}`;
-
-  const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': t().chartTitle });
-  const defs = svgEl('defs');
-  const grad = svgEl('linearGradient', { id: 'areaGrad', x1: '0', y1: '0', x2: '0', y2: '1' });
-  grad.append(
-    svgEl('stop', { offset: '0%', 'stop-color': 'var(--accent)', 'stop-opacity': '0.24' }),
-    svgEl('stop', { offset: '100%', 'stop-color': 'var(--accent)', 'stop-opacity': '0.01' })
+  const c = t();
+  renderDailyActivityChart(
+    document.getElementById('market-chart'),
+    document.getElementById('market-chart-tip'),
+    serie,
+    c
   );
-  defs.appendChild(grad);
-  svg.appendChild(defs);
+}
 
-  for (const f of [0.25, 0.5, 0.75]) {
-    const y = (padY + f * (h - padY * 2)).toFixed(1);
-    svg.appendChild(svgEl('line', { x1: padX, y1: y, x2: w - padX, y2: y, stroke: 'var(--border)', 'stroke-dasharray': '3 3' }));
-  }
+function moneyText(cobres) {
+  if (cobres == null || !Number.isFinite(Number(cobres))) return '-';
+  const n = Math.round(Number(cobres));
+  const neg = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  const g = Math.floor(abs / 10000);
+  const s = Math.floor((abs % 10000) / 100);
+  const cc = abs % 100;
+  return `${neg}${g ? `${g}g ` : ''}${s || g ? `${s}s ` : ''}${cc}c`;
+}
 
-  svg.appendChild(svgEl('polygon', { fill: 'url(#areaGrad)', points: areaPts }));
-  svg.appendChild(svgEl('polyline', { fill: 'none', stroke: 'var(--accent)', 'stroke-width': '2.5', 'stroke-linejoin': 'round', points: pts }));
+function updateCompareButton() {
+  const btn = document.getElementById('btn-open-compare');
+  if (!btn) return;
+  btn.textContent = t().compareBtn(state.compareIds.length);
+  btn.disabled = state.compareIds.length < 2;
+}
 
-  serie.forEach((d, i) => {
-    const circle = svgEl('circle', {
-      cx: xAt(i).toFixed(1),
-      cy: yAt(Number((d && d.indice) || 100)).toFixed(1),
-      r: '3.5',
-      fill: 'var(--accent)',
-    });
-    const titleNode = svgEl('title');
-    titleNode.textContent = `${d && d.dia ? String(d.dia) : ''}: ${d ? d.indice : ''}`;
-    circle.appendChild(titleNode);
-    svg.appendChild(circle);
-
-    if (i === 0 || i === serie.length - 1 || i === Math.floor(serie.length / 2)) {
-      const txt = svgEl('text', {
-        x: xAt(i).toFixed(1),
-        y: h - 5,
-        'text-anchor': 'middle',
-        fill: 'currentColor',
-        opacity: '0.68',
-        'font-size': '11',
-      });
-      txt.textContent = d && d.dia ? String(d.dia).slice(5) : '';
-      svg.appendChild(txt);
-    }
+function toggleCompareItem(itemId) {
+  const id = Number(itemId);
+  const idx = state.compareIds.indexOf(id);
+  if (idx >= 0) state.compareIds.splice(idx, 1);
+  else if (state.compareIds.length < 4) state.compareIds.push(id);
+  updateCompareButton();
+  tbody.querySelectorAll('.cmp-btn').forEach(b => {
+    const sel = state.compareIds.includes(Number(b.dataset.itemId));
+    b.classList.toggle('is-selected', sel);
+    b.textContent = sel ? '-' : '+';
+    b.setAttribute('aria-pressed', sel ? 'true' : 'false');
   });
-
-  host.replaceChildren(svg);
 }
 
 function renderRows(items) {
   const c = t();
-  if (!items || !items.length) {
+  const filtered = (items || []).filter(it => (Number(it.ventas_24h || 0) >= state.minLiq));
+  if (!filtered.length) {
     const emptyMsg = (state.mercado?.kpis?.items || 0) === 0 ? c.noDataYet : c.emptyRows;
     const tr = document.createElement('tr');
     const td = el('td', 'empty-cell', emptyMsg);
-    td.colSpan = 8;
+    td.colSpan = 10;
     tr.appendChild(td);
     tbody.replaceChildren(tr);
     return;
   }
-  const rows = items.map(it => {
-    const ui = c.signals[it.senal] || { label: it.senal, title: '' };
+
+  let listToRender = filtered;
+  if (state.groupBy === 'sector') {
+    listToRender = [...filtered].sort((a, b) => collator.compare(sectorLabel(a.sector), sectorLabel(b.sector)));
+  }
+
+  const outRows = [];
+  let lastSec = null;
+  const sparkMap = state.mercado?.sparklines || {};
+  for (const it of listToRender) {
+    const secName = sectorLabel(it.sector);
+    if (state.groupBy === 'sector' && secName !== lastSec) {
+      lastSec = secName;
+      const gtr = document.createElement('tr');
+      gtr.className = 'group-row';
+      const gtd = el('td', '', secName);
+      gtd.colSpan = 10;
+      gtr.appendChild(gtd);
+      outRows.push(gtr);
+    }
+
+    const sigKey = it.senal || 'ESTABLE';
+    const ui = c.signals[sigKey] || { label: sigKey, title: '' };
     const v24 = (it.ventas_24h ?? 0).toLocaleString(localeTag());
     const tr = document.createElement('tr');
 
@@ -650,36 +737,54 @@ function renderRows(items) {
     const btn = el('button', 'item-btn', it.nombre);
     btn.type = 'button';
     btn.dataset.itemId = String(it.item_id);
-    const mobPill = el('span', `sig-pill sig-${it.senal} mob-only`, ui.label);
+    const mobPill = el('span', `sig-pill sig-${sigKey} mob-only`, ui.label);
     mobPill.title = ui.title;
     th.append(btn, mobPill);
 
-    const tdSec = el('td', '', sectorLabel(it.sector));
-    tdSec.dataset.value = sectorLabel(it.sector);
+    const tdSec = el('td', '', it.profesion ? `${secName} (${it.profesion})` : secName);
+    tdSec.dataset.value = secName;
 
     const tdMin = el('td', 'num-col');
     tdMin.dataset.value = String(it.precio_min ?? 0);
     tdMin.appendChild(moneyNode(it.precio_min));
 
     const tdMed = el('td', 'num-col');
-    tdMed.dataset.value = String(it.precio_med_7d ?? 0);
-    tdMed.appendChild(moneyNode(it.precio_med_7d));
+    if (it.margen_neto != null) {
+      tdMed.dataset.value = String(it.margen_neto);
+      tdMed.append(document.createTextNode('+'), moneyNode(it.margen_neto));
+    } else {
+      tdMed.dataset.value = String(it.precio_med_7d ?? 0);
+      tdMed.appendChild(moneyNode(it.precio_med_7d));
+    }
 
     const tdD24 = el('td', 'num-col');
     tdD24.dataset.value = String(it.delta_24h ?? 0);
     tdD24.appendChild(deltaNode(it.delta_24h));
 
     const tdD7 = el('td', 'num-col');
-    tdD7.dataset.value = String(it.delta_7d ?? 0);
-    tdD7.appendChild(deltaNode(it.delta_7d));
+    const d7Val = it.margen_pct != null ? it.margen_pct : it.delta_7d;
+    tdD7.dataset.value = String(d7Val ?? 0);
+    tdD7.appendChild(deltaNode(d7Val));
 
     const tdVta = el('td', 'num-col mono-num', `${it.ventas_4h ?? 0} / ${v24}`);
     tdVta.dataset.value = String(it.ventas_24h ?? 0);
 
+    const tdSpark = el('td', 'spark-cell');
+    tdSpark.appendChild(renderSparkline(sparkMap[String(it.item_id)]));
+
     const tdSig = document.createElement('td');
-    const deskPill = el('span', `sig-pill sig-${it.senal}`, ui.label);
+    const deskPill = el('span', `sig-pill sig-${sigKey}`, ui.label);
     deskPill.title = ui.title;
     tdSig.appendChild(deskPill);
+
+    const tdCmp = document.createElement('td');
+    const cmpBtn = el('button', 'cmp-btn', state.compareIds.includes(Number(it.item_id)) ? '-' : '+');
+    cmpBtn.type = 'button';
+    cmpBtn.dataset.itemId = String(it.item_id);
+    cmpBtn.setAttribute('aria-label', `${c.compareBtn(0).replace(/\s*\(\d+\)/, '')}: ${it.nombre}`);
+    cmpBtn.setAttribute('aria-pressed', state.compareIds.includes(Number(it.item_id)) ? 'true' : 'false');
+    if (state.compareIds.includes(Number(it.item_id))) cmpBtn.classList.add('is-selected');
+    tdCmp.appendChild(cmpBtn);
 
     const tdMob2 = el('td', 'mob-line2');
     tdMob2.setAttribute('aria-hidden', 'true');
@@ -687,19 +792,19 @@ function renderRows(items) {
     mobPrices.append(
       document.createTextNode(`${c.th.min} `),
       moneyNode(it.precio_min),
-      document.createTextNode(` \u00b7 ${c.th.med} `),
-      moneyNode(it.precio_med_7d)
+      document.createTextNode(` \u00b7 ${it.margen_neto != null ? c.craftProfitLbl : c.th.med} `),
+      moneyNode(it.margen_neto != null ? it.margen_neto : it.precio_med_7d)
     );
-    tdMob2.append(mobPrices, deltaNode(it.delta_7d));
+    tdMob2.append(mobPrices, deltaNode(d7Val));
 
     const tdMob3 = el('td', 'mob-line3');
     tdMob3.setAttribute('aria-hidden', 'true');
-    tdMob3.append(el('span', '', sectorLabel(it.sector)), el('span', 'mono-num', `${c.th.vta}: ${it.ventas_4h ?? 0} / ${v24}`));
+    tdMob3.append(el('span', '', secName), el('span', 'mono-num', `${c.th.vta}: ${it.ventas_4h ?? 0} / ${v24}`));
 
-    tr.append(th, tdSec, tdMin, tdMed, tdD24, tdD7, tdVta, tdSig, tdMob2, tdMob3);
-    return tr;
-  });
-  tbody.replaceChildren(...rows);
+    tr.append(th, tdSec, tdMin, tdMed, tdD24, tdD7, tdVta, tdSpark, tdSig, tdCmp, tdMob2, tdMob3);
+    outRows.push(tr);
+  }
+  tbody.replaceChildren(...outRows);
 }
 
 function sortRows(rows, index, type, direction) {
@@ -747,6 +852,18 @@ async function actualizarVista() {
     renderRows(data.items || []);
     return;
   }
+  if (state.tab === 'craft') {
+    descEl.textContent = c.tabDescs.craft;
+    if (!state.craftMargins || state.craftMargins.market_id !== state.market) {
+      const res = await fetch(`/api/craft-margins?market=${encodeURIComponent(state.market)}&limite=40`);
+      if (res.ok) state.craftMargins = await res.json();
+    }
+    const items = state.craftMargins?.items || [];
+    const cntEl = document.getElementById('cnt-craft');
+    if (cntEl) cntEl.textContent = String(items.length);
+    renderRows(items);
+    return;
+  }
   const m = state.mercado;
   if (state.tab === 'valles' && m?.kpis?.valles_count > (m?.valles || []).length) {
     descEl.textContent = c.topOf((m.valles || []).length, m.kpis.valles_count);
@@ -769,7 +886,9 @@ function formatTramoLabel(tramo) {
   return `${m[1].padStart(2, '0')}:00 - ${m[2].padStart(2, '0')}:00`;
 }
 
-async function abrirFicha(itemId) {
+async function abrirFicha(itemId, dias = state.itemDays) {
+  state.itemIdOpen = itemId;
+  state.itemDays = dias;
   const c = t();
   const dlg = document.getElementById('item-dialog');
   const title = document.getElementById('dlg-item-title');
@@ -777,15 +896,23 @@ async function abrirFicha(itemId) {
   const sub = document.getElementById('dlg-item-sub');
   const body = document.getElementById('dlg-body');
   const wh = document.getElementById('dlg-wowhead');
+  const copyBtn = document.getElementById('dlg-copy-wowah');
   title.textContent = c.dlgLoading;
   sigHost.replaceChildren();
   body.replaceChildren(el('p', 'muted', c.dlgHistLoading));
-  dlg.showModal();
+  if (copyBtn) {
+    copyBtn.textContent = c.copyWowah;
+    copyBtn.disabled = true;
+  }
+  if (!dlg.open) dlg.showModal();
 
   try {
-    const res = await fetch(`/api/item/${itemId}?market=${encodeURIComponent(state.market)}`);
+    const res = await fetch(`/api/item/${itemId}?market=${encodeURIComponent(state.market)}&dias=${dias}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const it = await res.json();
+    state.currentWowahPayload = it.wowah_chart_payload || '';
+    if (copyBtn) copyBtn.disabled = !state.currentWowahPayload;
+
     title.textContent = `${it.nombre} (#${it.item_id})`;
     const sigKey = it.reset_falso ? 'RESET_FALSO' : (it.senal || 'ESTABLE');
     const sigUi = c.signals[sigKey] || { label: sigKey, title: '' };
@@ -829,6 +956,21 @@ async function abrirFicha(itemId) {
     );
     frag.push(primaryGrid);
 
+    // Interactive Price + Sales History Chart with 7d/14d/30d window selector
+    const winBar = el('div', 'win-bar');
+    const winTip = el('div', 'chart-tooltip muted', '');
+    const winTabs = el('div', 'win-tabs');
+    for (const dOpt of [7, 14, 30]) {
+      const wb = el('button', `win-tab${dias === dOpt ? ' is-active' : ''}`, `${dOpt}d`);
+      wb.type = 'button';
+      wb.addEventListener('click', () => abrirFicha(itemId, dOpt));
+      winTabs.appendChild(wb);
+    }
+    winBar.append(winTip, winTabs);
+    const histChartHost = el('div', 'svg-wrap');
+    renderItemHistoryChart(histChartHost, winTip, it.historia || [], it.precio_med_7d, c, moneyText);
+    frag.push(winBar, histChartHost);
+
     const winRows = el('div', 'detail-rows');
     winRows.append(
       makeRow(c.dlgBuyLbl, el('span', 'detail-row-val', formatTramoLabel(it.mejor_compra_bloque))),
@@ -849,6 +991,33 @@ async function abrirFicha(itemId) {
     );
     frag.push(secondaryGrid);
 
+    if (it.craft_info) {
+      const ci = it.craft_info;
+      const cBox = el('div', 'craft-box');
+      const cHead = el('div', 'craft-head');
+      cHead.append(
+        el('strong', '', `${c.craftBreakTitle}: ${ci.receta} (${ci.profesion})`),
+        el('span', `sig-pill ${ci.margen_neto > 0 ? 'sig-VALLE' : 'sig-RESET_FALSO'}`, `${ci.margen_neto > 0 ? '+' : ''}${moneyText(ci.margen_neto)}`)
+      );
+      const cMats = el('div', 'craft-mats');
+      for (const mat of ci.materiales || []) {
+        const mr = el('div', 'craft-mat-row');
+        mr.append(
+          el('span', '', `${mat.qty}x ${mat.nombre} (${mat.fuente})`),
+          el('span', '', moneyText(mat.precio_unit * mat.qty))
+        );
+        cMats.appendChild(mr);
+      }
+      const cTot = el('div', 'craft-mat-row');
+      cTot.append(
+        el('strong', '', `${c.craftCostLbl}: ${moneyText(ci.costo_mats)}`),
+        el('strong', '', `${c.craftNetLbl}: ${moneyText(ci.venta_neta)}`)
+      );
+      cMats.appendChild(cTot);
+      cBox.append(cHead, cMats);
+      frag.push(cBox);
+    }
+
     const bloques = it.bloques_3h || [];
     if (bloques.length) {
       const blkWrap = document.createElement('div');
@@ -858,6 +1027,24 @@ async function abrirFicha(itemId) {
       if (allEmpty) {
         blkWrap.appendChild(el('p', 'muted', c.dlgBlocksAccumulating));
       } else {
+        const hm = el('div', 'heatmap-3h');
+        for (const b of bloques) {
+          const cell = el('div', 'hm-cell');
+          if (it.mejor_compra_bloque && b.tramo === it.mejor_compra_bloque) cell.classList.add('is-buy');
+          else if (it.mejor_venta_bloque && b.tramo === it.mejor_venta_bloque) cell.classList.add('is-sell');
+          const pEl = el('div', 'hm-price');
+          pEl.appendChild(moneyNode(b.precio_min_med));
+          cell.append(
+            el('div', 'hm-tramo', b.tramo),
+            pEl,
+            el('div', 'hm-sales', `${b.ventas_acum ?? 0} ${c.unitsShort}`)
+          );
+          hm.appendChild(cell);
+        }
+        blkWrap.appendChild(hm);
+
+        const detTbl = el('details', 'power-mode');
+        detTbl.appendChild(el('summary', '', c.rawTableSummary));
         const tblWrap = el('div', 'table-wrapper');
         const tbl = document.createElement('table');
         const thead = document.createElement('thead');
@@ -876,7 +1063,8 @@ async function abrirFicha(itemId) {
         }
         tbl.append(thead, bBody);
         tblWrap.appendChild(tbl);
-        blkWrap.appendChild(tblWrap);
+        detTbl.appendChild(tblWrap);
+        blkWrap.appendChild(detTbl);
       }
       frag.push(blkWrap);
     }
@@ -885,6 +1073,46 @@ async function abrirFicha(itemId) {
     title.textContent = `Item #${itemId}`;
     sub.textContent = '';
     body.replaceChildren(el('p', 'muted', err && err.message ? err.message : 'Error loading item'));
+  }
+}
+
+async function abrirComparador() {
+  if (state.compareIds.length < 2) return;
+  const c = t();
+  const dlg = document.getElementById('compare-dialog');
+  const body = document.getElementById('cmp-dlg-body');
+  body.replaceChildren(el('p', 'muted', c.dlgLoading));
+  if (!dlg.open) dlg.showModal();
+
+  try {
+    const res = await fetch(`/api/compare?market=${encodeURIComponent(state.market)}&ids=${state.compareIds.join(',')}&dias=${state.compareDays}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const winBar = el('div', 'win-bar');
+    const winTabs = el('div', 'win-tabs');
+    for (const dOpt of [7, 14, 30]) {
+      const wb = el('button', `win-tab${state.compareDays === dOpt ? ' is-active' : ''}`, `${dOpt}d`);
+      wb.type = 'button';
+      wb.addEventListener('click', () => { state.compareDays = dOpt; abrirComparador(); });
+      winTabs.appendChild(wb);
+    }
+    const modeTabs = el('div', 'win-tabs');
+    for (const [mKey, mLbl] of [['pct', '%'], ['gold', 'Gold']]) {
+      const mb = el('button', `win-tab${state.compareMode === mKey ? ' is-active' : ''}`, mLbl);
+      mb.type = 'button';
+      mb.addEventListener('click', () => { state.compareMode = mKey; abrirComparador(); });
+      modeTabs.appendChild(mb);
+    }
+    winBar.append(winTabs, modeTabs);
+
+    const chartHost = el('div', 'svg-wrap');
+    const legendEl = el('div', 'chart-legend');
+    const tipEl = el('div', 'chart-tooltip muted', '');
+    renderCompareChart(chartHost, tipEl, legendEl, data.items || [], state.compareMode, c, moneyText);
+    body.replaceChildren(winBar, chartHost, legendEl, tipEl);
+  } catch (err) {
+    body.replaceChildren(el('p', 'muted', err && err.message ? err.message : 'Error'));
   }
 }
 
@@ -925,7 +1153,44 @@ function renderMercadoData(data) {
   sectorSelect.replaceChildren(...secOpts);
   state.sector = '';
   renderMarketChart(data.serie_indice || []);
+  renderScatterChart(
+    document.getElementById('scatter-chart'),
+    document.getElementById('scatter-chart-tip'),
+    document.getElementById('scatter-legend'),
+    data.scatter || [],
+    {
+      ...c,
+      sigValle: c.signals.VALLE.label,
+      sigPico: c.signals.PICO.label,
+      sigEstable: c.signals.ESTABLE.label,
+    },
+    abrirFicha
+  );
+  renderMoversAndSectors({
+    upEl: document.getElementById('movers-up-list'),
+    downEl: document.getElementById('movers-down-list'),
+    secEl: document.getElementById('sectors-bars'),
+    moversUp: data.movers_up || [],
+    moversDown: data.movers_down || [],
+    sectores: data.sectores || [],
+    labels: c,
+    sectorLabelFn: sectorLabel,
+    moneyNodeFn: moneyNode,
+    deltaNodeFn: deltaNode,
+    onItemClick: abrirFicha,
+  });
   actualizarVista();
+  if (!state.craftMargins || state.craftMargins.market_id !== state.market) {
+    fetch(`/api/craft-margins?market=${encodeURIComponent(state.market)}&limite=40`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(cm => {
+        if (!cm || cm.market_id !== state.market) return;
+        state.craftMargins = cm;
+        const cntEl = document.getElementById('cnt-craft');
+        if (cntEl) cntEl.textContent = String((cm.items || []).length);
+      })
+      .catch(() => {});
+  }
 }
 
 let marketAbort = null;
@@ -947,6 +1212,11 @@ async function loadMarket(marketId) {
 }
 
 tbody.addEventListener('click', ev => {
+  const cmpBtn = ev.target.closest('.cmp-btn');
+  if (cmpBtn) {
+    toggleCompareItem(cmpBtn.dataset.itemId);
+    return;
+  }
   const btn = ev.target.closest('.item-btn');
   if (btn) abrirFicha(btn.dataset.itemId);
 });
@@ -998,7 +1268,61 @@ searchInput.addEventListener('input', () => {
 sectorSelect.addEventListener('change', () => {
   state.sector = sectorSelect.value;
   actualizarVista();
+  if (!state.craftMargins || state.craftMargins.market_id !== state.market) {
+    fetch(`/api/craft-margins?market=${encodeURIComponent(state.market)}&limite=40`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(cm => {
+        if (!cm || cm.market_id !== state.market) return;
+        state.craftMargins = cm;
+        const cntEl = document.getElementById('cnt-craft');
+        if (cntEl) cntEl.textContent = String((cm.items || []).length);
+      })
+      .catch(() => {});
+  }
 });
+document.getElementById('liq-select')?.addEventListener('change', ev => {
+  state.minLiq = Number(ev.target.value || 0);
+  actualizarVista();
+  if (!state.craftMargins || state.craftMargins.market_id !== state.market) {
+    fetch(`/api/craft-margins?market=${encodeURIComponent(state.market)}&limite=40`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(cm => {
+        if (!cm || cm.market_id !== state.market) return;
+        state.craftMargins = cm;
+        const cntEl = document.getElementById('cnt-craft');
+        if (cntEl) cntEl.textContent = String((cm.items || []).length);
+      })
+      .catch(() => {});
+  }
+});
+document.getElementById('group-select')?.addEventListener('change', ev => {
+  state.groupBy = ev.target.value || 'flat';
+  actualizarVista();
+  if (!state.craftMargins || state.craftMargins.market_id !== state.market) {
+    fetch(`/api/craft-margins?market=${encodeURIComponent(state.market)}&limite=40`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(cm => {
+        if (!cm || cm.market_id !== state.market) return;
+        state.craftMargins = cm;
+        const cntEl = document.getElementById('cnt-craft');
+        if (cntEl) cntEl.textContent = String((cm.items || []).length);
+      })
+      .catch(() => {});
+  }
+});
+document.getElementById('btn-toggle-filters')?.addEventListener('click', ev => {
+  const extra = document.getElementById('toolbar-extra');
+  if (!extra) return;
+  const open = extra.classList.toggle('is-open');
+  ev.currentTarget.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+document.getElementById('btn-open-compare')?.addEventListener('click', () => abrirComparador());
+document.getElementById('dlg-copy-wowah')?.addEventListener('click', async () => {
+  if (!state.currentWowahPayload) return;
+  await navigator.clipboard.writeText(state.currentWowahPayload);
+  document.getElementById('dlg-copy-wowah').textContent = t().copiedWowah;
+});
+document.getElementById('cmp-dlg-close')?.addEventListener('click', () => document.getElementById('compare-dialog').close());
 marketSelect.addEventListener('change', () => {
   loadMarket(marketSelect.value).catch(() => {});
 });

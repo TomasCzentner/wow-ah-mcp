@@ -1,0 +1,111 @@
+// probar_addon_charts.mjs -- Automated Lua syntax & Fengari runtime tests for WowAhCompanion v2.1.0 (Charts.lua + Core.lua).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire('d:/Projects/czai/proyectos/wow-forever/addon/pruebas/t_recordatorio.mjs');
+const luaparse = require('luaparse');
+const fengari = require('fengari');
+const { lua, lauxlib, lualib, to_luastring } = fengari;
+
+const addonDir = new URL('../addon/WowAhCompanion/', import.meta.url);
+const chartsLua = fs.readFileSync(new URL('Charts.lua', addonDir), 'utf8');
+const coreLua = fs.readFileSync(new URL('Core.lua', addonDir), 'utf8');
+const toc = fs.readFileSync(new URL('WowAhCompanion.toc', addonDir), 'utf8');
+
+for (const h of [110, 113, 111, 114]) {
+  const mLua = fs.readFileSync(new URL(`MarketData_${h}.lua`, addonDir), 'utf8');
+  luaparse.parse(mLua, { luaVersion: '5.1' });
+  console.log(`[OK] Lua syntax: MarketData_${h}.lua`);
+  assert.ok(toc.includes(`MarketData_${h}.lua`), `TOC must include MarketData_${h}.lua`);
+}
+
+luaparse.parse(chartsLua, { luaVersion: '5.1' });
+console.log('[OK] Lua syntax: Charts.lua');
+luaparse.parse(coreLua, { luaVersion: '5.1' });
+console.log('[OK] Lua syntax: Core.lua');
+
+assert.ok(toc.includes('Version: 2.1.0'), 'TOC must be bumped to 2.1.0');
+assert.ok(toc.includes('X-Curse-Project-ID') && toc.includes('X-Wago-ID'), 'TOC must include CurseForge/Wago metadata');
+assert.ok(toc.indexOf('Charts.lua') >= 0 && toc.indexOf('Charts.lua') < toc.indexOf('Core.lua'), 'Charts.lua must load before Core.lua');
+
+const L = lauxlib.luaL_newstate();
+lualib.luaL_openlibs(L);
+
+const stub = `
+WowAhCompanionDB = {}
+UIParent = {}
+function time() return 1797827000 end
+local function mkFrame()
+  local f = { _shown = true }
+  setmetatable(f, { __index = function() return function() end end })
+  function f:Show() self._shown = true end
+  function f:Hide() self._shown = false end
+  function f:IsShown() return self._shown end
+  function f:CreateTexture() return mkFrame() end
+  function f:CreateFontString() local t = mkFrame(); function t:SetText(s) self._txt = s end; function t:GetText() return self._txt end; return t end
+  function f:CreateLine() return mkFrame() end
+  return f
+end
+function CreateFrame() return mkFrame() end
+GameTooltip = mkFrame()
+local lines = {}
+function GameTooltip:GetItem() return "Dreamfoil", "|Hitem:13463:0:0:0|h[Dreamfoil]|h" end
+function GameTooltip:AddLine(txt) lines[#lines + 1] = txt end
+_G._TIP_LINES = lines
+`;
+
+const testScript = `
+${stub}
+${chartsLua}
+-- 1. Parse !WCHART|v1|... with WoW EditBox || escaping
+local e, err = WowAhCharts.ParsePayload("!WCHART||v1||13463||Dreamfoil||4850||5900||VALLE||03-06||21-24||6100,5900,5500,4850||5200,4900,5100,5400,5600,5900,6200,6400")
+assert(e and not err, "ParsePayload failed: " .. tostring(err))
+assert(e.itemId == 13463 and e.minPrice == 4850 and e.med7d == 5900 and e.signal == "VALLE")
+assert(#e.prices == 4 and #e.blocks == 8)
+
+-- 2. Tooltip enrichment
+local l1, l2 = WowAhCharts.TooltipLines(13463)
+assert(l1 and string.find(l1, "Good Buy", 1, true) and string.find(l1, "59s 0c", 1, true), "Tooltip line 1 mismatch: " .. tostring(l1))
+assert(l2 and string.find(l2, "03-06", 1, true) and string.find(l2, "21-24", 1, true), "Tooltip line 2 mismatch: " .. tostring(l2))
+
+-- 3. Local AH passive cache fallback
+WowAhCharts.RecordScanPrice(13465, 854, "Mountain Silversage")
+local cached = WowAhCharts.GetItemData(13465)
+assert(cached and cached.minPrice == 854 and cached.source == "local")
+
+-- 4. Native Chart panel render
+local p = WowAhCharts.CreatePanel(CreateFrame())
+p:Render(13463)
+p:Render(999999)
+
+-- 5. Multi-house autodeteccion + RAM cleanup + SearchMarket + paste override
+WowAhMarketDataByHouse = {
+  [110] = { _updated = 100, [13463] = "Dreamfoil|4800|5900|VALLE|03-06|21-24|5900,4800|5000,4800" },
+  [113] = { _updated = 100, [13463] = "Dreamfoil|5100|5800|ESTABLE|03-06|21-24|5800,5100|5100,5000" },
+  [111] = { _updated = 100, [13463] = "Dreamfoil|4200|5000|VALLE|03-06|21-24|5000,4200|4500,4200" },
+  [114] = { _updated = 100, [13463] = "Dreamfoil|4400|5200|VALLE|03-06|21-24|5200,4400|4600,4400" },
+}
+assert(WowAhCharts.ResolveHouse("Nightslayer", "Alliance") == 110)
+assert(WowAhCharts.ResolveHouse("Nightslayer", "Horde") == 113)
+assert(WowAhCharts.ResolveHouse("Dreamscythe", "Alliance") == 111)
+assert(WowAhCharts.ResolveHouse("Dreamscythe", "Horde") == 114)
+local chosen = WowAhCharts.InitMarketData("Dreamscythe", "Horde")
+assert(chosen == 114 and WowAhMarketDataByHouse == nil, "InitMarketData debe elegir 114 y limpiar las otras 3 casas de RAM")
+local found = WowAhCharts.SearchMarket("dream", 5)
+assert(#found == 1 and found[1].minPrice == 4400, "SearchMarket debe encontrar Dreamfoil en MarketData 114")
+-- Sin override paste ni ahCache, otro item de MarketData funciona directo
+WowAhMarketData[13466] = "Plaguebloom|1540|2400|VALLE|03-06|21-24|2400,1540|1600,1540"
+local ms = WowAhCharts.GetItemData(13466)
+assert(ms and ms.source == "marketdata" and ms.minPrice == 1540, "GetItemData debe leer MarketData directo")
+-- Con !WCHART paste, prioriza paste sobre MarketData
+WowAhCharts.ParsePayload("!WCHART|v1|13466|Plaguebloom|1610|2400|VALLE|03-06|21-24|2400,1610|1600,1610")
+local msOverride = WowAhCharts.GetItemData(13466)
+assert(msOverride and msOverride.source == "web" and msOverride.minPrice == 1610, "Paste !WCHART debe sobrescribir MarketData")
+`;
+
+if (lauxlib.luaL_dostring(L, to_luastring(testScript)) !== 0) {
+  console.error('[X] Fengari Charts.lua test failed:', lua.lua_tojsstring(L, -1));
+  process.exit(1);
+}
+console.log('[OK] probar_addon_charts.mjs: Lua syntax, !WCHART parser, AH cache, TooltipLines & CreatePanel passed');

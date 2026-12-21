@@ -540,6 +540,56 @@ async function main() {
   });
   assert.equal(sigMarginDump, null, 'Debe descartar recetas estructuralmente negativas (dumping skill-up)');
 
+  // 15. GOAL-013: Endpoints analiticos (/api/mercado scatter/movers/sparklines, /api/compare, /api/craft-margins, wowah_chart_payload)
+  const resMerc = await handler(new Request('https://wow.czai.dev/api/mercado?market=forever-us-alliance-110'));
+  assert.equal(resMerc.status, 200);
+  const mercBody = await resMerc.json();
+  assert.ok(Array.isArray(mercBody.scatter), 'scatter debe ser array');
+  assert.ok(Array.isArray(mercBody.movers_up) && Array.isArray(mercBody.movers_down), 'movers_up/down deben ser arrays');
+  assert.ok(mercBody.sparklines && typeof mercBody.sparklines === 'object', 'sparklines debe ser objeto');
+
+  const resCmp = await handler(new Request('https://wow.czai.dev/api/compare?market=forever-us-alliance-110&ids=13463,13465&dias=14'));
+  assert.equal(resCmp.status, 200);
+  const cmpBody = await resCmp.json();
+  assert.equal(cmpBody.ok, true);
+  assert.ok(Array.isArray(cmpBody.items), '/api/compare debe devolver items');
+
+  const resCmpBad = await handler(new Request('https://wow.czai.dev/api/compare?ids=abc'));
+  assert.equal(resCmpBad.status, 400, '/api/compare sin ids numericos debe dar 400');
+
+  const resCraft = await handler(new Request('https://wow.czai.dev/api/craft-margins?market=forever-us-alliance-110'));
+  assert.equal(resCraft.status, 200);
+  const craftBody = await resCraft.json();
+  assert.equal(craftBody.ok, true);
+  assert.ok(Array.isArray(craftBody.items), '/api/craft-margins debe devolver items');
+
+  const resItemChart = await handler(new Request('https://wow.czai.dev/api/item/13463?market=forever-us-alliance-110&dias=14'));
+  assert.equal(resItemChart.status, 200);
+  const itemChartBody = await resItemChart.json();
+  assert.ok(String(itemChartBody.wowah_chart_payload || '').startsWith('!WCHART|v1|13463|'), 'wowah_chart_payload debe iniciar con !WCHART|v1|13463|');
+
+  // 16. D-012: Acumulador de ventas en actualizar_desde_foto.mjs + anti-0g en serie_indice + anti-outliers en movers
+  const sqlFoto = generarSqlDesdeFoto({
+    t: 1797830000,
+    casa: 110,
+    publicaciones: 120,
+    it: [13463, 0],
+    un: [5000, 5200],
+    c: [30, 10],
+  });
+  assert.ok(sqlFoto.sql.includes('SUM(oro_ventas)') && sqlFoto.sql.includes('bloques_ventas = json_set'), 'actualizar_desde_foto debe acumular ventas, oro_ventas y bloques_ventas');
+  assert.ok(sqlFoto.sql.includes('ventas_4h = CASE'), 'actualizar_desde_foto debe actualizar ventas_4h por delta de publicadas');
+  assert.ok((mercBody.serie_indice || []).every(d => Number(d.oro_total || 0) > 0 || Number(d.ventas_totales || 0) > 0), 'serie_indice no debe devolver dias con 0g y 0 ventas');
+  assert.ok((mercBody.movers_up || []).every(m => Number(m.delta_24h) <= 300 && Number(m.precio_min) >= 500), 'movers_up debe excluir outliers >300% o <5s');
+  assert.ok((mercBody.movers_down || []).every(m => Number(m.delta_24h) >= -85 && Number(m.precio_min) >= 500), 'movers_down debe excluir outliers <-85% o <5s');
+
+  const resExportAddon = await handler(new Request('https://wow.czai.dev/api/export/addon?market=forever-us-alliance-110'));
+  assert.equal(resExportAddon.status, 200);
+  const expAddonBody = await resExportAddon.json();
+  assert.equal(expAddonBody.ok, true);
+  assert.equal(expAddonBody.house_id, 110);
+  assert.ok(Array.isArray(expAddonBody.items), '/api/export/addon debe devolver items array');
+
   console.log('[OK] wow-ah-mcp probar.mjs: all Multi-AH, MCP & Red Team tests passed');
 }
 
