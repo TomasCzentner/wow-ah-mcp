@@ -86,12 +86,30 @@ function WC.ParseMarketString(itemId, raw)
     local n = tonumber(tok)
     if n then blocks[#blocks + 1] = n end
   end
+  local minPrice = tonumber(f[2]) or 0
+  local med7d = tonumber(f[3]) or 0
+  local signal = (f[4] ~= "" and f[4]) or "ESTABLE"
+  if med7d <= 0 and #prices >= 3 then
+    local last7 = {}
+    local startIdx = math.max(1, #prices - 6)
+    for idx = startIdx, #prices do
+      if prices[idx] > 0 then last7[#last7 + 1] = prices[idx] end
+    end
+    if #last7 > 0 then
+      table.sort(last7)
+      med7d = last7[math.floor((#last7 + 1) / 2)] or 0
+    end
+  end
+  if signal == "ESTABLE" and med7d > 0 and minPrice > 0 then
+    if minPrice <= med7d * 0.85 then signal = "VALLE"
+    elseif minPrice >= med7d * 1.15 then signal = "PICO" end
+  end
   local entry = {
     itemId = tonumber(itemId),
     name = (f[1] ~= "" and f[1]) or ("Item #" .. tostring(itemId)),
-    minPrice = tonumber(f[2]) or 0,
-    med7d = tonumber(f[3]) or 0,
-    signal = (f[4] ~= "" and f[4]) or "ESTABLE",
+    minPrice = minPrice,
+    med7d = med7d,
+    signal = signal,
     bestBuy = (f[5] ~= "" and f[5]) or "-",
     bestSell = (f[6] ~= "" and f[6]) or "-",
     prices = prices,
@@ -345,8 +363,8 @@ end
 
 function WC.CreatePanel(parent, onSelectItem)
   local panel = CreateFrame("Frame", nil, parent)
-  panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, -86)
-  panel:SetSize(608, 350)
+  panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, -84)
+  panel:SetSize(608, 332)
   panel:Hide()
 
   local searchEdit = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
@@ -564,21 +582,52 @@ function WC.CreatePanel(parent, onSelectItem)
     bars[i] = { fill = fill, lbl = lbl }
   end
 
+  local quickPicks = {
+    { id = 13452, label = "Elixir of the Mongoose" },
+    { id = 13512, label = "Flask of Supreme Power" },
+    { id = 13463, label = "Dreamfoil" },
+    { id = 14342, label = "Mooncloth" },
+  }
+  local quickBtns = {}
+  for idx, qp in ipairs(quickPicks) do
+    local col = (idx - 1) % 2
+    local row = math.floor((idx - 1) / 2)
+    local qb = CreateFrame("Button", nil, canvas, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    qb:SetSize(210, 26)
+    qb:SetPoint("TOPLEFT", canvas, "TOPLEFT", 90 + col * 224, -44 - row * 34)
+    setBoxBackdrop(qb, false)
+    local qfs = qb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    qfs:SetPoint("CENTER", 0, 0)
+    qfs:SetText(qp.label)
+    qb:SetScript("OnClick", function() pickItem(qp.id) end)
+    qb:Hide()
+    quickBtns[idx] = qb
+  end
+
   function panel:Render(itemId)
     panel._lastItemId = itemId
     local d = WC.GetItemData(itemId)
     if not d then
-      title:SetText("No chart loaded yet")
+      title:SetText("Market Chart & 3-Hour Windows")
       badge:SetText("")
-      sub:SetText("Copy a chart from wow.czai.dev (Copy /wowah Chart) and paste it above.")
+      sub:SetText("Search any item above or Shift-Click an item link to inspect 14-day prices & 3-hour sell windows.")
       medLine:Hide()
+      yMaxLbl:SetText("")
+      yMedLbl:SetText("")
+      yMinLbl:SetText("")
+      xLeftLbl:Hide()
+      xRightLbl:Hide()
       for i = 1, 14 do
         dots[i]:Hide()
         if lines[i] then lines[i]:Hide() end
       end
       for i = 1, 8 do bars[i].fill:Hide() end
+      for _, qb in ipairs(quickBtns) do qb:Show() end
       return
     end
+    for _, qb in ipairs(quickBtns) do qb:Hide() end
+    xLeftLbl:Show()
+    xRightLbl:Show()
 
     local z = WC.ZoneFor(d.minPrice, d.med7d, d.signal)
     title:SetText(d.name .. " (#" .. d.itemId .. ")")

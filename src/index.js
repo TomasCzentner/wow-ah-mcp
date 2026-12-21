@@ -1539,16 +1539,27 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
           if (bestBuy === '-' && minIdx >= 0) bestBuy = TRAMOS_ADDON[minIdx];
           if (bestSell === '-' && maxIdx >= 0) bestSell = TRAMOS_ADDON[maxIdx];
         }
-        const sig = r.reset_falso ? 'RESET_FALSO' : (r.senal || 'ESTABLE');
+        const prices14 = h ? h.prices.slice(-14) : [];
+        const minPrice = Math.round(Number(r.precio_min || 0));
+        let med7d = Math.round(Number(r.precio_med_7d || 0));
+        if (med7d <= 0 && prices14.length >= 3) {
+          const last7 = prices14.slice(-7).filter(v => v > 0).sort((a, b) => a - b);
+          if (last7.length) med7d = Math.round(last7[Math.floor((last7.length - 1) / 2)]);
+        }
+        let sig = r.reset_falso ? 'RESET_FALSO' : (r.senal || 'ESTABLE');
+        if (sig === 'ESTABLE' && med7d > 0 && minPrice > 0) {
+          if (minPrice <= med7d * 0.85) sig = 'VALLE';
+          else if (minPrice >= med7d * 1.15) sig = 'PICO';
+        }
         return [
           Number(r.item_id),
           String(r.nombre || '').replace(/[|\r\n]/g, ' ').trim(),
-          Math.round(Number(r.precio_min || 0)),
-          Math.round(Number(r.precio_med_7d || 0)),
+          minPrice,
+          med7d,
           sig,
           bestBuy,
           bestSell,
-          h ? h.prices.slice(-14) : [],
+          prices14,
           blocks.some(v => v > 0) ? blocks : [],
         ];
       });

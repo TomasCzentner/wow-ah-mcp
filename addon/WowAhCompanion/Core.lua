@@ -495,18 +495,23 @@ brand:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -13)
 local closeBtn = makeButton(frame, 24, 24, "x", function() frame:Hide() end)
 closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
 
-local loadBtn = makeButton(frame, 58, 24, "Load", nil)
-loadBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -40, -10)
+local footerRule = makeRule(frame, 16, -420, 608)
+
+local footerText = makeText(frame, "GameFontDisableSmall", "Paste T2|v1|... or !WCHART|v1|...", 220)
+footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 13)
+
+local orderLabel = makeText(frame, "GameFontDisableSmall", "Order")
+orderLabel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -342, 13)
 
 local edit = CreateFrame("EditBox", "WowAhCompanionOrderBox", frame, "InputBoxTemplate")
-edit:SetSize(230, 20)
-edit:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -106, -12)
+edit:SetSize(256, 20)
+edit:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -78, 9)
 edit:SetAutoFocus(false)
 if edit.SetMaxLetters then edit:SetMaxLetters(0) end
 edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
-local orderLabel = makeText(frame, "GameFontDisableSmall", "Order")
-orderLabel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -344, -16)
+local loadBtn = makeButton(frame, 58, 22, "Load", nil)
+loadBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 8)
 
 -- Tabs (Chart | Buy | Craft) right below header
 local chartTab = makeButton(frame, 88, 24, "Chart", nil)
@@ -580,13 +585,10 @@ end
 -- Scroll List
 local scroll = CreateFrame("ScrollFrame", "WowAhCompanionScroll", frame, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -208)
-scroll:SetSize(584, 224)
+scroll:SetSize(584, 204)
 local content = CreateFrame("Frame", nil, scroll)
-content:SetSize(580, 200)
+content:SetSize(580, 190)
 scroll:SetScrollChild(content)
-
-local footerText = makeText(frame, "GameFontDisableSmall", "Click Buy rows at AH/Vendor; click Craft rows to open recipe.", 608)
-footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 12)
 
 -- Copy Modal (clean EditBox for Ctrl+C)
 local copyBox = CreateFrame("Frame", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -720,7 +722,7 @@ refreshUI = function()
     t:SetText("")
   end
   local showOrder = (C.tab ~= "chart")
-  local orderWidgets = { orderLabel, edit, loadBtn, orderTitle, clearBtn, aucBtn, copyBtn, barBg, barFill }
+  local orderWidgets = { orderTitle, clearBtn, aucBtn, copyBtn, barBg, barFill }
   for _, w in ipairs(orderWidgets) do
     if showOrder then w:Show() else w:Hide() end
   end
@@ -733,7 +735,7 @@ refreshUI = function()
     scroll:Hide()
     if chartPanel then
       chartPanel:Show()
-      local targetId = C.chartItemId or (WowAhCompanionDB and WowAhCompanionDB.lastChartId) or (WC and WC.DefaultItemId and WC.DefaultItemId())
+      local targetId = C.chartItemId or (WowAhCompanionDB and WowAhCompanionDB.lastChartId)
       chartPanel:Render(targetId)
     end
     return

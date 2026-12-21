@@ -120,11 +120,29 @@ assert(merged.med7d == 5900 and #merged.blocks == 8, "Merge debe preservar med7d
 assert(merged.bestBuy == "03-06" and merged.bestSell == "21-24", "Merge debe preservar bestBuy/bestSell")
 assert(WowAhCharts.DefaultItemId() == 13452, "DefaultItemId debe priorizar 13452")
 
--- D-012: TooltipLines low history cuando med7d == 0
+-- D-012: TooltipLines low history cuando med7d == 0 y < 3 precios
 WowAhMarketData[99901] = "Rare Herb|4399|0|ESTABLE|-|-|4399|"
 local tl1 = WowAhCharts.TooltipLines(99901)
 assert(tl1 == "WowAh: Min 43s 99c (low history)", "TooltipLines debe mostrar low history cuando med7d == 0, got: " .. tostring(tl1))
+
+-- D-012: Fallback med7d cuando med7d == 0 pero hay >= 3 dias en prices
+WowAhMarketData[99902] = "Mongoose Alt|4500|0|ESTABLE|-|-|10000,9900,8000,4500|"
+local fb = WowAhCharts.GetItemData(99902)
+assert(fb and fb.med7d == 8000 and fb.signal == "VALLE", "ParseMarketString debe calcular med7d=8000 y VALLE cuando hay >=3 precios")
+
+-- D-012: Empty state p:Render(nil) sin error
+p:Render(nil)
+
+-- D-012: Verificar que #13452 tiene med7d > 0 en las 4 casas US reales
 `;
+for (const h of [110, 113, 111, 114]) {
+  const mLua = fs.readFileSync(new URL(`MarketData_${h}.lua`, addonDir), 'utf8');
+  const m = mLua.match(/\[13452\]\s*=\s*"([^"]+)"/);
+  assert.ok(m, `MarketData_${h}.lua debe contener [13452]`);
+  const parts = m[1].split('|');
+  const med7d = Number(parts[2] || 0);
+  assert.ok(med7d > 0, `D-012: MarketData_${h}.lua [13452] debe tener med7d > 0 (got ${med7d})`);
+}
 
 if (lauxlib.luaL_dostring(L, to_luastring(testScript)) !== 0) {
   console.error('[X] Fengari Charts.lua test failed:', lua.lua_tojsstring(L, -1));

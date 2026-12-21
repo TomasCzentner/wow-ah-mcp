@@ -2,7 +2,7 @@
 -- Source: Auction data from the Blizzard Entertainment Game Data API via wow.czai.dev (<= 30d rolling)
 WowAhMarketDataByHouse = WowAhMarketDataByHouse or {}
 WowAhMarketDataByHouse[110] = {
-  _updated = 1797887853,
+  _updated = 1797888474,
   _market = "forever-us-alliance-110",
   [25] = "Item #25|2499|0|ESTABLE|-|-||",
   [35] = "Item #35|7500|0|ESTABLE|-|-||",
