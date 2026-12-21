@@ -210,6 +210,13 @@ for (const [label, code] of [['coreStub', coreStub], ['Charts.lua', chartsLua], 
 const checkSlash = `
 assert(SLASH_WOWAH1 == "/wowah", "SLASH_WOWAH1 debe registrarse aun si RegisterEvent falla en eventos desconocidos")
 assert(type(SlashCmdList["WOWAH"]) == "function", "SlashCmdList.WOWAH debe ser funcion")
+-- D-012: Poka-Yoke recetas no aprendidas + mapeo ItemID -> SpellID
+WowAhCompanionDB.knownRecipes = { ["17571"] = "Elixir of the Mongoose" }
+WowAhCompanionDB.knownRecipeItems = { ["13452"] = "Elixir of the Mongoose" }
+WowAhCompanionDB.knownRecipeNames = { ["elixir of the mongoose"] = true }
+WowAhCompanionDB.itemToSpell = { ["13452"] = 17571 }
+SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13463:30|13512:1")
+assert(SLASH_WOWAH2 == "/t2", "T2 debe cargar sin error")
 `;
 if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {
   console.error('[X] Fengari Core.lua slash check failed:', lua.lua_tojsstring(L2, -1));

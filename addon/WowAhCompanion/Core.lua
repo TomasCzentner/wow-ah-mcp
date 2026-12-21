@@ -131,13 +131,39 @@ local function scanKnownRecipes()
   local ok, ids = pcall(C_TradeSkillUI.GetAllRecipeIDs)
   if not ok or type(ids) ~= "table" then return end
   local known = WowAhCompanionDB.knownRecipes or {}
+  local knownItems = WowAhCompanionDB.knownRecipeItems or {}
+  local knownNames = WowAhCompanionDB.knownRecipeNames or {}
+  local itemToSpell = WowAhCompanionDB.itemToSpell or {}
   for _, id in ipairs(ids) do
     local okInfo, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
     if okInfo and info and info.learned then
       known[tostring(id)] = info.name or true
+      if type(info.name) == "string" and info.name ~= "" then
+        knownNames[string.lower(info.name)] = true
+      end
+      local outItemId = nil
+      if C_TradeSkillUI.GetRecipeSchematic then
+        local okSch, sch = pcall(C_TradeSkillUI.GetRecipeSchematic, id, false)
+        if okSch and type(sch) == "table" and sch.outputItemID then
+          outItemId = sch.outputItemID
+        end
+      end
+      if not outItemId and C_TradeSkillUI.GetRecipeItemLink then
+        local okL, link = pcall(C_TradeSkillUI.GetRecipeItemLink, id)
+        if okL and type(link) == "string" then
+          outItemId = tonumber(string.match(link, "item:(%d+)"))
+        end
+      end
+      if outItemId then
+        knownItems[tostring(outItemId)] = info.name or true
+        itemToSpell[tostring(outItemId)] = tonumber(id)
+      end
     end
   end
   WowAhCompanionDB.knownRecipes = known
+  WowAhCompanionDB.knownRecipeItems = knownItems
+  WowAhCompanionDB.knownRecipeNames = knownNames
+  WowAhCompanionDB.itemToSpell = itemToSpell
 end
 
 local function parsePairs(raw)
@@ -380,6 +406,20 @@ local function handleBuyClick(entry)
 end
 
 -- 1:1 Human-Click Assistance #3 (TradeSkill Open + RecipeList Fallback + Pre-fill Qty)
+local function resolveCraftSpellId(id)
+  if not id then return id end
+  local key = tostring(id)
+  if type(WowAhCompanionDB) == "table" then
+    if type(WowAhCompanionDB.knownRecipes) == "table" and WowAhCompanionDB.knownRecipes[key] then
+      return id
+    end
+    if type(WowAhCompanionDB.itemToSpell) == "table" and WowAhCompanionDB.itemToSpell[key] then
+      return tonumber(WowAhCompanionDB.itemToSpell[key]) or id
+    end
+  end
+  return id
+end
+
 local function handleCraftClick(entry)
   if InCombatLockdown and InCombatLockdown() then
     print("|cffff5555[WoW AH Companion]|r Cannot open recipe while in combat.")
@@ -389,27 +429,28 @@ local function handleCraftClick(entry)
     print("|cffff5555[WoW AH Companion]|r Open your profession window first.")
     return
   end
+  local recipeId = resolveCraftSpellId(entry.id)
   if C_TradeSkillUI.GetRecipeInfo then
-    local okInfo, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, entry.id)
+    local okInfo, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, recipeId)
     if okInfo and type(rInfo) == "table" and rInfo.learned == false then
-      print("|cffff5555[WoW AH Companion]|r Recipe not learned yet: " .. spellName(entry.id))
+      print("|cffff5555[WoW AH Companion]|r Recipe not learned yet: " .. spellName(recipeId))
       return
     end
   end
 
-  local ok = pcall(C_TradeSkillUI.OpenRecipe, entry.id)
+  local ok = pcall(C_TradeSkillUI.OpenRecipe, recipeId)
   local P = rawget(_G, "ProfessionsFrame")
   local cp = P and P.CraftingPage
   local sf = cp and cp.SchematicForm
   local selected = false
   if sf and sf.GetRecipeInfo then
     local okS, sInfo = pcall(sf.GetRecipeInfo, sf)
-    if okS and type(sInfo) == "table" and sInfo.recipeID == entry.id then
+    if okS and type(sInfo) == "table" and sInfo.recipeID == recipeId then
       selected = true
     end
   end
   if not selected and cp and cp.RecipeList and cp.RecipeList.SelectRecipe and C_TradeSkillUI.GetRecipeInfo then
-    local okR, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, entry.id)
+    local okR, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, recipeId)
     if okR and type(rInfo) == "table" then
       pcall(cp.RecipeList.SelectRecipe, cp.RecipeList, rInfo, true)
       selected = true
@@ -571,9 +612,21 @@ barFill:SetSize(1, 6)
 local WC = rawget(_G, "WowAhCharts")
 local chartPanel = WC and WC.CreatePanel and WC.CreatePanel(frame, function(itemId)
   C.chartItemId = itemId
+  if not itemId and type(WowAhCompanionDB) == "table" then
+    WowAhCompanionDB.lastChartId = nil
+  end
   C.tab = "chart"
   refreshUI()
 end) or nil
+
+local warnBanner = CreateFrame("Frame", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+warnBanner:SetSize(608, 22)
+warnBanner:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -182)
+setBackdrop(warnBanner, { 0.22, 0.07, 0.08 }, COLORS.red)
+local warnText = makeText(warnBanner, "GameFontHighlightSmall", "", 592)
+warnText:SetPoint("LEFT", warnBanner, "LEFT", 8, 0)
+warnText:SetTextColor(1.00, 0.45, 0.42)
+warnBanner:Hide()
 
 -- Column Header Row
 local colHeader = CreateFrame("Frame", nil, frame)
@@ -684,6 +737,24 @@ local function acquireRow(idx)
   return r
 end
 
+local function unlearnedCraftWarnings()
+  if type(WowAhCompanionDB) ~= "table" or type(WowAhCompanionDB.knownRecipes) ~= "table" then return {} end
+  if next(WowAhCompanionDB.knownRecipes) == nil then return {} end
+  local known = WowAhCompanionDB.knownRecipes
+  local knownItems = WowAhCompanionDB.knownRecipeItems or {}
+  local knownNames = WowAhCompanionDB.knownRecipeNames or {}
+  local missing = {}
+  for _, cr in ipairs(C.crafts) do
+    local key = tostring(cr.id)
+    local nm = itemName(cr.id)
+    local ok = known[key] or knownItems[key] or (type(WowAhCompanionDB.itemToSpell) == "table" and WowAhCompanionDB.itemToSpell[key]) or (nm and knownNames[string.lower(nm)])
+    if not ok then
+      missing[#missing + 1] = nm or ("Item #" .. key)
+    end
+  end
+  return missing
+end
+
 refreshUI = function()
   for _, r in ipairs(C.rows) do r:Hide() end
   paintButton(buyTab, C.tab == "buy")
@@ -733,6 +804,7 @@ refreshUI = function()
   end
 
   if C.tab == "chart" then
+    warnBanner:Hide()
     colHeader:Hide()
     scroll:Hide()
     if chartPanel then
@@ -743,6 +815,23 @@ refreshUI = function()
     return
   end
   if chartPanel then chartPanel:Hide() end
+  local missingRecipes = unlearnedCraftWarnings()
+  if #missingRecipes > 0 then
+    warnText:SetText("[!] Recipe not learned: " .. table.concat(missingRecipes, ", ") .. " -- check before buying mats")
+    warnBanner:Show()
+    colHeader:ClearAllPoints()
+    colHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -208)
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -230)
+    scroll:SetSize(584, 174)
+  else
+    warnBanner:Hide()
+    colHeader:ClearAllPoints()
+    colHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -186)
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -208)
+    scroll:SetSize(584, 196)
+  end
   colHeader:Show()
   scroll:Show()
   local y = -2

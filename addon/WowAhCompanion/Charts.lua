@@ -564,17 +564,25 @@ function WC.CreatePanel(parent, onSelectItem)
   panel:Hide()
 
   local searchEdit = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-  searchEdit:SetSize(210, 20)
+  searchEdit:SetSize(162, 20)
   searchEdit:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, 0)
   searchEdit:SetAutoFocus(false)
 
   local findBtn = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  findBtn:SetSize(48, 22)
-  findBtn:SetPoint("LEFT", searchEdit, "RIGHT", 6, 0)
+  findBtn:SetSize(46, 22)
+  findBtn:SetPoint("LEFT", searchEdit, "RIGHT", 4, 0)
   setBoxBackdrop(findBtn, false)
   local findFs = findBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   findFs:SetPoint("CENTER", 0, 0)
   findFs:SetText("Find")
+
+  local favsBtn = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  favsBtn:SetSize(48, 22)
+  favsBtn:SetPoint("LEFT", findBtn, "RIGHT", 4, 0)
+  setBoxBackdrop(favsBtn, false)
+  local favsFs = favsBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  favsFs:SetPoint("CENTER", 0, 0)
+  favsFs:SetText("Favs")
 
   local houseBtns = {}
   local function refreshHouseBtns()
@@ -594,7 +602,7 @@ function WC.CreatePanel(parent, onSelectItem)
   for idx, hid in ipairs(WC.HOUSE_ORDER) do
     local hb = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
     hb:SetSize(52, 22)
-    hb:SetPoint("LEFT", findBtn, "RIGHT", 8 + (idx - 1) * 56, 0)
+    hb:SetPoint("LEFT", favsBtn, "RIGHT", 8 + (idx - 1) * 56, 0)
     local hfs = hb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hfs:SetPoint("CENTER", 0, 0)
     hfs:SetText(HOUSE_SHORT[hid] or tostring(hid))
@@ -730,6 +738,12 @@ function WC.CreatePanel(parent, onSelectItem)
     end
   end
   findBtn:SetScript("OnClick", doSearch)
+  favsBtn:SetScript("OnClick", function()
+    acFrame:Hide()
+    searchEdit:SetText("")
+    searchEdit:ClearFocus()
+    if onSelectItem then onSelectItem(nil) else panel:Render(nil) end
+  end)
   searchEdit:SetScript("OnEnterPressed", doSearch)
   searchEdit:SetScript("OnEscapePressed", function(self)
     acFrame:Hide()
@@ -738,6 +752,13 @@ function WC.CreatePanel(parent, onSelectItem)
   searchEdit:SetScript("OnTextChanged", function(self)
     local txt = tostring(self:GetText() or "")
     local clean = string.gsub(txt, "^%s+", ""):gsub("%s+$", "")
+    if clean == "" then
+      acFrame:Hide()
+      if self.HasFocus and self:HasFocus() then
+        if onSelectItem then onSelectItem(nil) else panel:Render(nil) end
+      end
+      return
+    end
     if #clean < 2 then
       acFrame:Hide()
       return
