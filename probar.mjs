@@ -589,6 +589,7 @@ async function main() {
   assert.equal(expAddonBody.ok, true);
   assert.equal(expAddonBody.house_id, 110);
   assert.ok(Array.isArray(expAddonBody.items), '/api/export/addon debe devolver items array');
+  assert.ok(expAddonBody.items.some(it => Array.isArray(it[8]) && it[8].length === 8 && it[5] !== '-' && it[6] !== '-'), 'D-012: /api/export/addon debe poblar 8 bloques 3h y bestBuy/bestSell desde item_historia_dia');
 
   // 17. D-012: Prohibido nombres de reinos/terminos ajenos a WoW Forever en /api/markets y /llms.txt
   const badRealmsRe = new RegExp([

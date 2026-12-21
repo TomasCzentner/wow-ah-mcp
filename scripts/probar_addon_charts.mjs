@@ -109,6 +109,21 @@ assert(ms and ms.source == "marketdata" and ms.minPrice == 1540, "GetItemData de
 WowAhCharts.ParsePayload("!WCHART|v1|13466|Plaguebloom|1610|2400|VALLE|03-06|21-24|2400,1610|1600,1610")
 local msOverride = WowAhCharts.GetItemData(13466)
 assert(msOverride and msOverride.source == "web" and msOverride.minPrice == 1610, "Paste !WCHART debe sobrescribir MarketData")
+
+-- D-012: Merge localRec + MarketData nunca debe borrar name, blocks, med7d, bestBuy o bestSell
+WowAhMarketData[13452] = "Elixir of the Mongoose|4500|5900|VALLE|03-06|21-24|5900,5100,4500|4800,4500,4700,4900,5200,5500,5800,6000"
+WowAhCharts.RecordScanPrice(13452, 4399, "Item #13452")
+local merged = WowAhCharts.GetItemData(13452)
+assert(merged and merged.name == "Elixir of the Mongoose", "Merge debe preservar nombre real de MarketData")
+assert(merged.minPrice == 4399, "Merge debe tomar minPrice fresco de ahCache")
+assert(merged.med7d == 5900 and #merged.blocks == 8, "Merge debe preservar med7d y 8 blocks de MarketData")
+assert(merged.bestBuy == "03-06" and merged.bestSell == "21-24", "Merge debe preservar bestBuy/bestSell")
+assert(WowAhCharts.DefaultItemId() == 13452, "DefaultItemId debe priorizar 13452")
+
+-- D-012: TooltipLines low history cuando med7d == 0
+WowAhMarketData[99901] = "Rare Herb|4399|0|ESTABLE|-|-|4399|"
+local tl1 = WowAhCharts.TooltipLines(99901)
+assert(tl1 == "WowAh: Min 43s 99c (low history)", "TooltipLines debe mostrar low history cuando med7d == 0, got: " .. tostring(tl1))
 `;
 
 if (lauxlib.luaL_dostring(L, to_luastring(testScript)) !== 0) {

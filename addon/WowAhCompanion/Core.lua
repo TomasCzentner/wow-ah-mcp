@@ -15,7 +15,7 @@ local C = {
   craftDone = {},
   craftManual = {},
   rawOrder = "",
-  tab = "buy",
+  tab = "chart",
   chartItemId = nil,
   rows = {},
 }
@@ -508,56 +508,58 @@ edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 local orderLabel = makeText(frame, "GameFontDisableSmall", "Order")
 orderLabel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -344, -16)
 
--- Order Title & Action Buttons Row
+-- Tabs (Chart | Buy | Craft) right below header
+local chartTab = makeButton(frame, 88, 24, "Chart", nil)
+chartTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -50)
+
+local buyTab = makeButton(frame, 88, 24, "Buy", nil)
+buyTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 110, -50)
+
+local craftTab = makeButton(frame, 88, 24, "Craft", nil)
+craftTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 204, -50)
+
+makeRule(frame, 16, -78, 608)
+
+-- Order Title & Action Buttons Row (visible in Buy/Craft)
 local orderTitle = makeText(frame, "GameFontNormalLarge", "Paste a T2|v1|... order above", 340)
-orderTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -55)
+orderTitle:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -86)
 
 local clearBtn = makeButton(frame, 64, 24, "Clear", nil)
-clearBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -52)
+clearBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -84)
 
 local aucBtn = makeButton(frame, 118, 24, "Auctionator List", importToAuctionator)
-aucBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -86, -52)
+aucBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -86, -84)
 
 local copyBtn = makeButton(frame, 64, 24, "Copy", nil)
-copyBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -210, -52)
+copyBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -210, -84)
 
 -- Summary Cards (To Buy | Materials Ready | Crafted | Market)
 local cardDefs = { "To Buy", "Materials Ready", "Crafted", "Market" }
+local cardFrames = {}
 local stats = {}
 for k, label in ipairs(cardDefs) do
   local card = CreateFrame("Frame", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
   card:SetSize(146, 46)
-  card:SetPoint("TOPLEFT", frame, "TOPLEFT", 16 + (k - 1) * 154, -88)
+  card:SetPoint("TOPLEFT", frame, "TOPLEFT", 16 + (k - 1) * 154, -118)
   setBackdrop(card, COLORS.cardBg, COLORS.cardBorder)
   local tt = makeText(card, "GameFontDisableSmall", label, 132)
   tt:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -7)
   local val = makeText(card, "GameFontHighlight", "-", 132)
   val:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -24)
+  cardFrames[k] = card
   stats[k] = val
 end
 
 -- Progress Bar
 local barBg = frame:CreateTexture(nil, "BORDER")
 barBg:SetColorTexture(0.14, 0.15, 0.18, 1)
-barBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -142)
+barBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -172)
 barBg:SetSize(608, 6)
 
 local barFill = frame:CreateTexture(nil, "ARTWORK")
 barFill:SetColorTexture(0.88, 0.71, 0.18, 1)
-barFill:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -142)
+barFill:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -172)
 barFill:SetSize(1, 6)
-
--- Tabs (Buy | Craft | Chart)
-local buyTab = makeButton(frame, 88, 24, "Buy", nil)
-buyTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -156)
-
-local craftTab = makeButton(frame, 88, 24, "Craft", nil)
-craftTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 110, -156)
-
-local chartTab = makeButton(frame, 88, 24, "Chart", nil)
-chartTab:SetPoint("TOPLEFT", frame, "TOPLEFT", 204, -156)
-
-makeRule(frame, 16, -182, 608)
 
 local WC = rawget(_G, "WowAhCharts")
 local chartPanel = WC and WC.CreatePanel and WC.CreatePanel(frame, function(itemId)
@@ -717,12 +719,22 @@ refreshUI = function()
     t:ClearAllPoints()
     t:SetText("")
   end
+  local showOrder = (C.tab ~= "chart")
+  local orderWidgets = { orderLabel, edit, loadBtn, orderTitle, clearBtn, aucBtn, copyBtn, barBg, barFill }
+  for _, w in ipairs(orderWidgets) do
+    if showOrder then w:Show() else w:Hide() end
+  end
+  for _, cf in ipairs(cardFrames) do
+    if showOrder then cf:Show() else cf:Hide() end
+  end
+
   if C.tab == "chart" then
     colHeader:Hide()
     scroll:Hide()
     if chartPanel then
       chartPanel:Show()
-      chartPanel:Render(C.chartItemId or (WowAhCompanionDB and WowAhCompanionDB.lastChartId))
+      local targetId = C.chartItemId or (WowAhCompanionDB and WowAhCompanionDB.lastChartId) or (WC and WC.DefaultItemId and WC.DefaultItemId())
+      chartPanel:Render(targetId)
     end
     return
   end

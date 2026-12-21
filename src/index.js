@@ -1491,30 +1491,54 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
         .bind(mId)
         .all();
       const { results: histRows } = await db
-        .prepare("SELECT item_id, minimo, bloques_min FROM item_historia_dia WHERE market_id = ? AND dia >= date('now', '-14 days') ORDER BY item_id ASC, dia ASC")
+        .prepare("SELECT item_id, dia, minimo, bloques_min FROM item_historia_dia WHERE market_id = ? AND dia >= date('now', '-14 days') ORDER BY item_id ASC, dia ASC")
         .bind(mId)
         .all();
+      const cutoff7d = new Date(Date.now() - 7 * 86400 * 1000).toISOString().slice(0, 10);
       const histByItem = new Map();
       for (const h of histRows || []) {
         const k = Number(h.item_id);
         let rec = histByItem.get(k);
         if (!rec) {
-          rec = { prices: [], bMin: Array.from({ length: 8 }, () => []) };
+          rec = { prices: [], bMin: Array.from({ length: 8 }, () => []), bMin7d: Array.from({ length: 8 }, () => []) };
           histByItem.set(k, rec);
         }
         if (h.minimo > 0) rec.prices.push(Math.round(Number(h.minimo)));
         const bm = parseJsonArr(h.bloques_min);
-        if (bm) bm.forEach((v, i) => { if (v > 0) rec.bMin[i].push(Math.round(Number(v))); });
+        if (bm) {
+          bm.forEach((v, i) => {
+            if (v > 0) {
+              const rounded = Math.round(Number(v));
+              rec.bMin[i].push(rounded);
+              if (String(h.dia || '') >= cutoff7d) rec.bMin7d[i].push(rounded);
+            }
+          });
+        }
       }
+      const TRAMOS_ADDON = ['00-03', '03-06', '06-09', '09-12', '12-15', '15-18', '18-21', '21-24'];
       const items = (itemRows || []).map(r => {
         const h = histByItem.get(Number(r.item_id));
         const blocks = h
-          ? h.bMin.map(arr => {
+          ? h.bMin.map((arr14, idx) => {
+              const arr = h.bMin7d[idx].length ? h.bMin7d[idx] : arr14;
               if (!arr.length) return 0;
               arr.sort((a, b) => a - b);
               return arr[Math.floor((arr.length - 1) / 2)];
             })
           : [];
+        let bestBuy = r.mejor_compra_bloque || '-';
+        let bestSell = r.mejor_venta_bloque || '-';
+        if (blocks.some(v => v > 0) && (bestBuy === '-' || bestSell === '-')) {
+          let minB = Infinity, maxB = -1, minIdx = -1, maxIdx = -1;
+          blocks.forEach((v, idx) => {
+            if (v > 0) {
+              if (v < minB) { minB = v; minIdx = idx; }
+              if (v > maxB) { maxB = v; maxIdx = idx; }
+            }
+          });
+          if (bestBuy === '-' && minIdx >= 0) bestBuy = TRAMOS_ADDON[minIdx];
+          if (bestSell === '-' && maxIdx >= 0) bestSell = TRAMOS_ADDON[maxIdx];
+        }
         const sig = r.reset_falso ? 'RESET_FALSO' : (r.senal || 'ESTABLE');
         return [
           Number(r.item_id),
@@ -1522,8 +1546,8 @@ export function createHandler(db, assets = null, env = {}, fetchImpl = fetch, ex
           Math.round(Number(r.precio_min || 0)),
           Math.round(Number(r.precio_med_7d || 0)),
           sig,
-          r.mejor_compra_bloque || '-',
-          r.mejor_venta_bloque || '-',
+          bestBuy,
+          bestSell,
           h ? h.prices.slice(-14) : [],
           blocks.some(v => v > 0) ? blocks : [],
         ];
