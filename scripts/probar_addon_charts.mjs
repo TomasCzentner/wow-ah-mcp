@@ -183,23 +183,33 @@ function time() return 1797827000 end
 function GetNumAddOns() return 0 end
 function GetLocale() return "enUS" end
 local UNKNOWN_EVENTS = { TRADE_SKILL_UPDATE = true, AUCTION_ITEM_LIST_UPDATE = true }
+ALL_FRAMES2 = {}
 local function mkFrame2()
-  local f = { _shown = false }
+  local f = { _shown = false, _scripts = {} }
+  ALL_FRAMES2[#ALL_FRAMES2 + 1] = f
   setmetatable(f, { __index = function() return function() end end })
   function f:RegisterEvent(ev)
     if UNKNOWN_EVENTS[ev] then
       error("Frame:RegisterEvent(): Attempt to register unknown event \\"" .. tostring(ev) .. "\\"")
     end
   end
+  function f:SetScript(ev, fn) self._scripts[ev] = fn end
+  function f:SetText(s) self._txt = s end
+  function f:GetText() return self._txt or "" end
   function f:Show() self._shown = true end
   function f:Hide() self._shown = false end
   function f:IsShown() return self._shown end
   function f:CreateTexture() return mkFrame2() end
-  function f:CreateFontString() local t = mkFrame2(); function t:SetText(s) self._txt = s end; function t:GetText() return self._txt end; return t end
+  function f:CreateFontString() return mkFrame2() end
   function f:CreateLine() return mkFrame2() end
   return f
 end
-function CreateFrame() return mkFrame2() end
+function CreateFrame(kind, name, parent)
+  local f = mkFrame2()
+  f._parent = parent
+  if name and name ~= "" then _G[name] = f end
+  return f
+end
 `;
 for (const [label, code] of [['coreStub', coreStub], ['Charts.lua', chartsLua], ['Core.lua', coreLua]]) {
   if (lauxlib.luaL_dostring(L2, to_luastring(code)) !== 0) {
@@ -210,13 +220,35 @@ for (const [label, code] of [['coreStub', coreStub], ['Charts.lua', chartsLua], 
 const checkSlash = `
 assert(SLASH_WOWAH1 == "/wowah", "SLASH_WOWAH1 debe registrarse aun si RegisterEvent falla en eventos desconocidos")
 assert(type(SlashCmdList["WOWAH"]) == "function", "SlashCmdList.WOWAH debe ser funcion")
--- D-012: Poka-Yoke recetas no aprendidas + mapeo ItemID -> SpellID
+-- D-012: Poka-Yoke recetas no aprendidas + mapeo ItemID -> SpellID + OpenRecipe con profesion cerrada
+local openedRecipe = nil
+C_TradeSkillUI = {
+  IsTradeSkillReady = function() return false end,
+  GetRecipeInfo = function(id) return { recipeID = id, learned = false, name = "Elixir of the Mongoose" } end,
+  OpenRecipe = function(id) openedRecipe = id; return true end,
+}
 WowAhCompanionDB.knownRecipes = { ["17571"] = "Elixir of the Mongoose" }
 WowAhCompanionDB.knownRecipeItems = { ["13452"] = "Elixir of the Mongoose" }
 WowAhCompanionDB.knownRecipeNames = { ["elixir of the mongoose"] = true }
 WowAhCompanionDB.itemToSpell = { ["13452"] = 17571 }
-SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13463:30|13512:1")
+SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13463:30|13452:1")
 assert(SLASH_WOWAH2 == "/t2", "T2 debe cargar sin error")
+-- Click Craft tab y luego click en fila 1 para verificar OpenRecipe(17571) aun con IsTradeSkillReady()==false y learned==false
+for _, f in ipairs(ALL_FRAMES2) do
+  local fsObj = rawget(f, "fs")
+  if f._scripts["OnClick"] and type(fsObj) == "table" and rawget(fsObj, "_txt") == "Craft" then
+    f._scripts["OnClick"](f)
+    break
+  end
+end
+for _, f in ipairs(ALL_FRAMES2) do
+  if f._scripts["OnClick"] and rawget(f._scripts, "OnEnter") then
+    f._scripts["OnClick"](f)
+    if openedRecipe then break end
+  end
+end
+assert(openedRecipe == 17571, "D-012: OpenRecipe debe llamarse con 17571 aunque IsTradeSkillReady()==false y learned==false, got: " .. tostring(openedRecipe))
+SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13463:30|13512:1")
 `;
 if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {
   console.error('[X] Fengari Core.lua slash check failed:', lua.lua_tojsstring(L2, -1));

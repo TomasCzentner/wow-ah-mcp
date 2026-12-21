@@ -430,7 +430,9 @@ local function handleCraftClick(entry)
     return
   end
   local recipeId = resolveCraftSpellId(entry.id)
-  if C_TradeSkillUI.GetRecipeInfo then
+  local tsReady = C_TradeSkillUI.IsTradeSkillReady and C_TradeSkillUI.IsTradeSkillReady()
+  local dbKnown = type(WowAhCompanionDB) == "table" and type(WowAhCompanionDB.knownRecipes) == "table" and WowAhCompanionDB.knownRecipes[tostring(recipeId)]
+  if tsReady and not dbKnown and C_TradeSkillUI.GetRecipeInfo then
     local okInfo, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, recipeId)
     if okInfo and type(rInfo) == "table" and rInfo.learned == false then
       print("|cffff5555[WoW AH Companion]|r Recipe not learned yet: " .. spellName(recipeId))
