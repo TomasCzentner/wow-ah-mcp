@@ -4,7 +4,7 @@
 ## Title: WoW AH Companion
 ## Notes: Read-only character context exporter and 1:1 manual T2 order checklist for wow.czai.dev
 ## Author: Tomas Czentner
-## Version: 2.1.1
+## Version: 2.1.2
 ## X-Curse-Project-ID: 1892050
 ## X-Wago-ID: b6m0A1NP
 ## SavedVariablesPerCharacter: WowAhCompanionDB

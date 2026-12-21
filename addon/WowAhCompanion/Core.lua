@@ -911,15 +911,27 @@ local function handleChatLoot(msg)
   end
 end
 
+local function safeRegisterEvent(f, eventName)
+  if f and f.RegisterEvent and type(eventName) == "string" then
+    return pcall(f.RegisterEvent, f, eventName)
+  end
+  return false
+end
+
 local ev = CreateFrame("Frame")
-ev:RegisterEvent("PLAYER_LOGIN")
-ev:RegisterEvent("PLAYER_LOGOUT")
-ev:RegisterEvent("BAG_UPDATE_DELAYED")
-ev:RegisterEvent("TRADE_SKILL_SHOW")
-ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-ev:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-ev:RegisterEvent("CHAT_MSG_LOOT")
-ev:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+safeRegisterEvent(ev, "PLAYER_LOGIN")
+safeRegisterEvent(ev, "PLAYER_LOGOUT")
+safeRegisterEvent(ev, "BAG_UPDATE_DELAYED")
+safeRegisterEvent(ev, "TRADE_SKILL_SHOW")
+safeRegisterEvent(ev, "TRADE_SKILL_LIST_UPDATE")
+safeRegisterEvent(ev, "GET_ITEM_INFO_RECEIVED")
+safeRegisterEvent(ev, "ITEM_DATA_LOAD_RESULT")
+safeRegisterEvent(ev, "CHAT_MSG_LOOT")
+safeRegisterEvent(ev, "AUCTION_HOUSE_SHOW")
+safeRegisterEvent(ev, "AUCTION_ITEM_LIST_UPDATE")
+safeRegisterEvent(ev, "COMMODITY_SEARCH_RESULTS_UPDATED")
+safeRegisterEvent(ev, "ITEM_SEARCH_RESULTS_UPDATED")
+safeRegisterEvent(ev, "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 ev:SetScript("OnEvent", function(_, event, arg1)
   if event == "PLAYER_LOGIN" and WC then
     if WC.InitMarketData then WC.InitMarketData(nil, nil, WowAhCompanionDB and WowAhCompanionDB.houseId) end
@@ -948,7 +960,23 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     end
     return
   end
-  if event == "TRADE_SKILL_SHOW" then
+  if (event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED") and WC and WC.RecordScanPrice and C_AuctionHouse then
+    if C_AuctionHouse.GetBrowseResults then
+      local ok, results = pcall(C_AuctionHouse.GetBrowseResults)
+      if ok and type(results) == "table" then
+        for i = 1, math.min(50, #results) do
+          local r = results[i]
+          local itemId = r and r.itemKey and r.itemKey.itemID
+          local minPrice = r and r.minPrice
+          if itemId and minPrice and minPrice > 0 then
+            WC.RecordScanPrice(itemId, minPrice)
+          end
+        end
+      end
+    end
+    return
+  end
+  if event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
     scanKnownRecipes()
     return
   end

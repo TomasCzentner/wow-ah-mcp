@@ -26,7 +26,10 @@ luaparse.parse(coreLua, { luaVersion: '5.1' });
 console.log('[OK] Lua syntax: Core.lua');
 
 assert.ok(toc.includes('Version: 2.1.'), 'TOC must be >= 2.1.x');
-assert.ok(toc.includes('X-Curse-Project-ID') && toc.includes('X-Wago-ID'), 'TOC must include CurseForge/Wago metadata');
+assert.ok(toc.includes('X-Curse-Project-ID: 1892050'), 'TOC must include X-Curse-Project-ID: 1892050');
+assert.ok(toc.includes('X-Wago-ID: b6m0A1NP'), 'TOC must include X-Wago-ID: b6m0A1NP');
+assert.ok(!coreLua.includes('TRADE_SKILL_UPDATE'), 'D-012: Core.lua must not use unknown event TRADE_SKILL_UPDATE');
+assert.ok(!/:RegisterEvent\s*\(/.test(coreLua) && !/:RegisterEvent\s*\(/.test(chartsLua), 'D-012: all RegisterEvent calls must go through safeRegisterEvent');
 assert.ok(toc.indexOf('Charts.lua') >= 0 && toc.indexOf('Charts.lua') < toc.indexOf('Core.lua'), 'Charts.lua must load before Core.lua');
 
 const L = lauxlib.luaL_newstate();
@@ -112,4 +115,49 @@ if (lauxlib.luaL_dostring(L, to_luastring(testScript)) !== 0) {
   console.error('[X] Fengari Charts.lua test failed:', lua.lua_tojsstring(L, -1));
   process.exit(1);
 }
-console.log('[OK] probar_addon_charts.mjs: Lua syntax, !WCHART parser, AH cache, TooltipLines & CreatePanel passed');
+
+// 6. D-012: Simular cliente WoW Forever 1.60.1 donde RegisterEvent lanza error ante eventos desconocidos
+const L2 = lauxlib.luaL_newstate();
+lualib.luaL_openlibs(L2);
+const coreStub = `
+WowAhCompanionDB = {}
+UIParent = {}
+UISpecialFrames = {}
+SlashCmdList = {}
+function time() return 1797827000 end
+function GetNumAddOns() return 0 end
+function GetLocale() return "enUS" end
+local UNKNOWN_EVENTS = { TRADE_SKILL_UPDATE = true, AUCTION_ITEM_LIST_UPDATE = true }
+local function mkFrame2()
+  local f = { _shown = false }
+  setmetatable(f, { __index = function() return function() end end })
+  function f:RegisterEvent(ev)
+    if UNKNOWN_EVENTS[ev] then
+      error("Frame:RegisterEvent(): Attempt to register unknown event \\"" .. tostring(ev) .. "\\"")
+    end
+  end
+  function f:Show() self._shown = true end
+  function f:Hide() self._shown = false end
+  function f:IsShown() return self._shown end
+  function f:CreateTexture() return mkFrame2() end
+  function f:CreateFontString() local t = mkFrame2(); function t:SetText(s) self._txt = s end; function t:GetText() return self._txt end; return t end
+  function f:CreateLine() return mkFrame2() end
+  return f
+end
+function CreateFrame() return mkFrame2() end
+`;
+for (const [label, code] of [['coreStub', coreStub], ['Charts.lua', chartsLua], ['Core.lua', coreLua]]) {
+  if (lauxlib.luaL_dostring(L2, to_luastring(code)) !== 0) {
+    console.error(`[X] Fengari ${label} failed:`, lua.lua_tojsstring(L2, -1));
+    process.exit(1);
+  }
+}
+const checkSlash = `
+assert(SLASH_WOWAH1 == "/wowah", "SLASH_WOWAH1 debe registrarse aun si RegisterEvent falla en eventos desconocidos")
+assert(type(SlashCmdList["WOWAH"]) == "function", "SlashCmdList.WOWAH debe ser funcion")
+`;
+if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {
+  console.error('[X] Fengari Core.lua slash check failed:', lua.lua_tojsstring(L2, -1));
+  process.exit(1);
+}
+console.log('[OK] probar_addon_charts.mjs: Lua syntax, !WCHART parser, AH cache, TooltipLines, CreatePanel & safeRegisterEvent D-012 passed');
