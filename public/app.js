@@ -880,10 +880,21 @@ async function actualizarVista() {
   renderRows(map[state.tab] || []);
 }
 
-function formatTramoLabel(tramo) {
+function shiftTramoBounds(tramo, tzOverride) {
   const m = String(tramo || '').match(/^(\d{1,2})-(\d{1,2})$/);
-  if (!m) return tramo || '-';
-  return `${m[1].padStart(2, '0')}:00 - ${m[2].padStart(2, '0')}:00`;
+  if (!m) return null;
+  const tz = tzOverride !== undefined ? Number(tzOverride) : (-new Date().getTimezoneOffset() / 60);
+  const delta = Math.round(tz - (-3));
+  const h1 = ((Number(m[1]) + delta) % 24 + 24) % 24;
+  const h2 = ((Number(m[2]) + delta) % 24 + 24) % 24;
+  return [String(h1).padStart(2, '0'), String(h2).padStart(2, '0')];
+}
+
+function formatTramoLabel(tramo, tzOverride, compact = false) {
+  const b = shiftTramoBounds(tramo, tzOverride);
+  if (!b) return tramo || '-';
+  if (compact) return `${b[0]}-${b[1]}`;
+  return `${b[0]}:00-${b[1]}:00 (Local)`;
 }
 
 async function abrirFicha(itemId, dias = state.itemDays) {
@@ -1035,7 +1046,7 @@ async function abrirFicha(itemId, dias = state.itemDays) {
           const pEl = el('div', 'hm-price');
           pEl.appendChild(moneyNode(b.precio_min_med));
           cell.append(
-            el('div', 'hm-tramo', b.tramo),
+            el('div', 'hm-tramo', formatTramoLabel(b.tramo, undefined, true)),
             pEl,
             el('div', 'hm-sales', `${b.ventas_acum ?? 0} ${c.unitsShort}`)
           );

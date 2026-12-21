@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { generateQaArtifacts } from './render_addon_qa.mjs';
 
 const require = createRequire('d:/Projects/czai/proyectos/wow-forever/addon/pruebas/t_recordatorio.mjs');
 const luaparse = require('luaparse');
@@ -68,9 +69,9 @@ assert(e.itemId == 13463 and e.minPrice == 4850 and e.med7d == 5900 and e.signal
 assert(#e.prices == 4 and #e.blocks == 8)
 
 -- 2. Tooltip enrichment
-local l1, l2 = WowAhCharts.TooltipLines(13463)
+local l1, l2 = WowAhCharts.TooltipLines(13463, -3)
 assert(l1 and string.find(l1, "Good Buy", 1, true) and string.find(l1, "59s 0c", 1, true), "Tooltip line 1 mismatch: " .. tostring(l1))
-assert(l2 and string.find(l2, "03-06", 1, true) and string.find(l2, "21-24", 1, true), "Tooltip line 2 mismatch: " .. tostring(l2))
+assert(l2 and string.find(l2, "03:00-06:00", 1, true) and string.find(l2, "21:00-00:00 (Local)", 1, true), "Tooltip line 2 mismatch: " .. tostring(l2))
 
 -- 3. Local AH passive cache fallback
 WowAhCharts.RecordScanPrice(13465, 854, "Mountain Silversage")
@@ -120,18 +121,39 @@ assert(merged.med7d == 5900 and #merged.blocks == 8, "Merge debe preservar med7d
 assert(merged.bestBuy == "03-06" and merged.bestSell == "21-24", "Merge debe preservar bestBuy/bestSell")
 assert(WowAhCharts.DefaultItemId() == 13452, "DefaultItemId debe priorizar 13452")
 
--- D-012: TooltipLines low history cuando med7d == 0 y < 3 precios
+-- D-012: Timezone local automatico en TooltipLines (-3, -5, 0)
+local _, tl2Base = WowAhCharts.TooltipLines(13452, -3)
+assert(tl2Base == "Best Buy 03:00-06:00 | Best Sell 21:00-00:00 (Local)", "TooltipLines base(-3) debe mostrar 03:00-06:00 / 21:00-00:00 (Local), got: " .. tostring(tl2Base))
+local _, tl2Est = WowAhCharts.TooltipLines(13452, -5)
+assert(tl2Est == "Best Buy 01:00-04:00 | Best Sell 19:00-22:00 (Local)", "TooltipLines (-5) debe desplazar -2h a 01:00-04:00 / 19:00-22:00 (Local), got: " .. tostring(tl2Est))
+local _, tl2Utc = WowAhCharts.TooltipLines(13452, 0)
+assert(tl2Utc == "Best Buy 06:00-09:00 | Best Sell 00:00-03:00 (Local)", "TooltipLines (0) debe desplazar +3h a 06:00-09:00 / 00:00-03:00 (Local), got: " .. tostring(tl2Utc))
+
+-- D-012: TooltipLines low history cuando med7d == 0 y < 3 precios + AddDoubleLine TooltipRows
 WowAhMarketData[99901] = "Rare Herb|4399|0|ESTABLE|-|-|4399|"
 local tl1 = WowAhCharts.TooltipLines(99901)
 assert(tl1 == "WowAh: Min 43s 99c (low history)", "TooltipLines debe mostrar low history cuando med7d == 0, got: " .. tostring(tl1))
+local trFull = WowAhCharts.TooltipRows(13452, -3)
+assert(trFull and #trFull == 3 and trFull[1].left == "WowAh 7d Med" and string.find(trFull[1].right, "|cffc7c7cfs|r", 1, true), "TooltipRows debe devolver 2 columnas con colores Blizzard g/s/c")
+assert(trFull[2].left == "Signal" and trFull[3].left == "Buy / Sell (Local)" and trFull[3].right == "03:00-06:00 / 21:00-00:00", "TooltipRows debe incluir Signal y Buy / Sell (Local)")
+local trLow = WowAhCharts.TooltipRows(99901)
+assert(trLow and #trLow == 1 and trLow[1].left == "WowAh Min" and string.find(trLow[1].right, "(low history)", 1, true), "TooltipRows low history debe usar AddDoubleLine 2 columnas")
 
 -- D-012: Fallback med7d cuando med7d == 0 pero hay >= 3 dias en prices
 WowAhMarketData[99902] = "Mongoose Alt|4500|0|ESTABLE|-|-|10000,9900,8000,4500|"
 local fb = WowAhCharts.GetItemData(99902)
 assert(fb and fb.med7d == 8000 and fb.signal == "VALLE", "ParseMarketString debe calcular med7d=8000 y VALLE cuando hay >=3 precios")
 
--- D-012: Empty state p:Render(nil) sin error
+-- D-012: Empty state p:Render(nil) sin error + Favoritos reales (Pin + Auctionator + fallback)
 p:Render(nil)
+assert(WowAhCharts.IsFavorite(13463) == false, "13463 no debe ser favorito aun")
+assert(WowAhCharts.ToggleFavorite(13463, "Dreamfoil") == true and WowAhCharts.IsFavorite(13463) == true, "ToggleFavorite debe pinear 13463")
+AUCTIONATOR_SHOPPING_LISTS = { { name = "Raid", items = { "Plaguebloom" } } }
+WowAhMarketData[13466] = "Plaguebloom|1540|2400|VALLE|03-06|21-24|2400,1540|1600,1540"
+local picks = WowAhCharts.GetQuickPicks()
+assert(#picks == 4 and picks[1].id == 13463, "QuickPicks debe priorizar favorito pineado")
+assert(picks[2].id == 13466, "QuickPicks debe incluir item de Auctionator shopping list")
+assert(WowAhCharts.ToggleFavorite(13463) == false and WowAhCharts.IsFavorite(13463) == false, "Segundo ToggleFavorite debe despinear")
 
 -- D-012: Verificar que #13452 tiene med7d > 0 en las 4 casas US reales
 `;
@@ -194,3 +216,5 @@ if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {
   process.exit(1);
 }
 console.log('[OK] probar_addon_charts.mjs: Lua syntax, !WCHART parser, AH cache, TooltipLines, CreatePanel & safeRegisterEvent D-012 passed');
+const qaRes = generateQaArtifacts();
+console.log('[OK] QA Visual 1:1 exported:', qaRes.pngs, 'PNGs at', qaRes.qaDir);

@@ -155,6 +155,8 @@ local function parsePairs(raw)
   return list
 end
 
+local requestItemLoad
+
 local function parseT2(text)
   if type(text) ~= "string" then return false, "Empty order" end
   local clean = string.gsub(text, "[\r\n]", "")
@@ -198,7 +200,7 @@ end
 local requestedItems = {}
 local refreshUI
 
-local function requestItemLoad(itemId)
+requestItemLoad = function(itemId)
   if not itemId or requestedItems[itemId] then return end
   requestedItems[itemId] = true
   if C_Item and C_Item.RequestLoadItemDataByID then
@@ -495,23 +497,23 @@ brand:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -13)
 local closeBtn = makeButton(frame, 24, 24, "x", function() frame:Hide() end)
 closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
 
-local footerRule = makeRule(frame, 16, -420, 608)
+local footerRule = makeRule(frame, 16, -414, 608)
 
-local footerText = makeText(frame, "GameFontDisableSmall", "Paste T2|v1|... or !WCHART|v1|...", 220)
-footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 13)
+local footerText = makeText(frame, "GameFontDisableSmall", "Paste T2 or !WCHART", 170)
+footerText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 16)
 
-local orderLabel = makeText(frame, "GameFontDisableSmall", "Order")
-orderLabel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -342, 13)
+local orderLabel = makeText(frame, "GameFontDisableSmall", "Order", 44, "RIGHT")
+orderLabel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -342, 16)
 
 local edit = CreateFrame("EditBox", "WowAhCompanionOrderBox", frame, "InputBoxTemplate")
 edit:SetSize(256, 20)
-edit:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -78, 9)
+edit:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -78, 13)
 edit:SetAutoFocus(false)
 if edit.SetMaxLetters then edit:SetMaxLetters(0) end
 edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
 local loadBtn = makeButton(frame, 58, 22, "Load", nil)
-loadBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 8)
+loadBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 12)
 
 -- Tabs (Chart | Buy | Craft) right below header
 local chartTab = makeButton(frame, 88, 24, "Chart", nil)
@@ -585,7 +587,7 @@ end
 -- Scroll List
 local scroll = CreateFrame("ScrollFrame", "WowAhCompanionScroll", frame, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -208)
-scroll:SetSize(584, 204)
+scroll:SetSize(584, 196)
 local content = CreateFrame("Frame", nil, scroll)
 content:SetSize(580, 190)
 scroll:SetScrollChild(content)

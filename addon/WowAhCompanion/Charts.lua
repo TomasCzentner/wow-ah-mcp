@@ -12,7 +12,41 @@ local ZONES = {
 }
 
 local TRAMOS = { "00-03", "03-06", "06-09", "09-12", "12-15", "15-18", "18-21", "21-24" }
+local BASE_TZ_HOURS = -3
 local parsedCache = {}
+
+function WC.LocalTzHours(overrideHours)
+  if overrideHours ~= nil then return tonumber(overrideHours) or BASE_TZ_HOURS end
+  if date and time then
+    local now = time()
+    local okL, loc = pcall(date, "*t", now)
+    local okU, utc = pcall(date, "!*t", now)
+    if okL and okU and type(loc) == "table" and type(utc) == "table" then
+      local dh = (loc.hour or 0) - (utc.hour or 0)
+      if loc.year ~= utc.year then
+        dh = dh + ((loc.year > utc.year) and 24 or -24)
+      elseif loc.yday ~= utc.yday then
+        dh = dh + ((loc.yday > utc.yday) and 24 or -24)
+      end
+      return dh + ((loc.min or 0) - (utc.min or 0)) / 60
+    end
+  end
+  return BASE_TZ_HOURS
+end
+
+function WC.ShiftWindow(winStr, tzHours, shortFmt)
+  local s = tostring(winStr or "-")
+  local h1, h2 = string.match(s, "^(%d+)%-(%d+)$")
+  if not h1 then return s end
+  local tz = WC.LocalTzHours(tzHours)
+  local delta = math.floor((tz - BASE_TZ_HOURS) + 0.5)
+  local s1 = (tonumber(h1) + delta) % 24
+  local s2 = (tonumber(h2) + delta) % 24
+  if shortFmt then
+    return string.format("%02d-%02d", s1, s2)
+  end
+  return string.format("%02d:00-%02d:00", s1, s2)
+end
 
 WC.HOUSES = {
   [110] = "US PvP Alliance (House 110)",
@@ -151,6 +185,21 @@ function WC.FormatMoney(copper)
   return string.format("%dc", c)
 end
 
+function WC.FormatMoneyColored(copper)
+  local n = tonumber(copper)
+  if not n or n <= 0 then return "-" end
+  n = math.floor(n + 0.5)
+  local g = math.floor(n / 10000)
+  local s = math.floor((n % 10000) / 100)
+  local c = n % 100
+  local gTag = "|cffffd100g|r"
+  local sTag = "|cffc7c7cfs|r"
+  local cTag = "|cffeda55fc|r"
+  if g > 0 then return string.format("%d%s %d%s %d%s", g, gTag, s, sTag, c, cTag) end
+  if s > 0 then return string.format("%d%s %d%s", s, sTag, c, cTag) end
+  return string.format("%d%s", c, cTag)
+end
+
 function WC.ZoneFor(minPrice, med7d, signal)
   local sig = tostring(signal or "ESTABLE")
   if ZONES[sig] then return ZONES[sig] end
@@ -234,6 +283,102 @@ local function mergeMarketWithLocal(base, localRec)
   return merged
 end
 
+local STAR_PICKS = {
+  { id = 13452, label = "Elixir of the Mongoose" },
+  { id = 13512, label = "Flask of Supreme Power" },
+  { id = 13463, label = "Dreamfoil" },
+  { id = 14342, label = "Mooncloth" },
+}
+
+function WC.IsFavorite(itemId)
+  local id = tonumber(itemId)
+  if not id or type(WowAhCompanionDB) ~= "table" or type(WowAhCompanionDB.favorites) ~= "table" then
+    return false
+  end
+  for _, fav in ipairs(WowAhCompanionDB.favorites) do
+    if type(fav) == "table" and tonumber(fav.id) == id then return true end
+    if type(fav) == "number" and fav == id then return true end
+  end
+  return false
+end
+
+function WC.ToggleFavorite(itemId, name)
+  local id = tonumber(itemId)
+  if not id or id <= 0 then return false end
+  WowAhCompanionDB = WowAhCompanionDB or {}
+  WowAhCompanionDB.favorites = WowAhCompanionDB.favorites or {}
+  local favs = WowAhCompanionDB.favorites
+  for i, fav in ipairs(favs) do
+    local fid = (type(fav) == "table" and tonumber(fav.id)) or tonumber(fav)
+    if fid == id then
+      table.remove(favs, i)
+      return false
+    end
+  end
+  local d = WC.GetItemData(id)
+  local label = (name and name ~= "" and name) or (d and d.name) or ("Item #" .. id)
+  table.insert(favs, 1, { id = id, name = label })
+  if #favs > 24 then table.remove(favs) end
+  return true
+end
+
+function WC.ReadAuctionatorFavorites()
+  local lists = rawget(_G, "AUCTIONATOR_SHOPPING_LISTS")
+  if type(lists) ~= "table" then return {} end
+  local out, seen = {}, {}
+  for _, lst in ipairs(lists) do
+    if type(lst) == "table" and type(lst.items) == "table" then
+      for _, rawItem in ipairs(lst.items) do
+        local name = tostring(rawItem or "")
+        local semi = string.find(name, ";", 1, true)
+        if semi then name = string.sub(name, 1, semi - 1) end
+        name = string.gsub(name, "^\"", ""):gsub("\"$", "")
+        name = string.gsub(name, "^%s+", ""):gsub("%s+$", "")
+        if name ~= "" then
+          local matches = WC.SearchMarket(name, 1)
+          if matches and matches[1] and not seen[matches[1].itemId] then
+            seen[matches[1].itemId] = true
+            out[#out + 1] = { id = matches[1].itemId, label = matches[1].name }
+            if #out >= 4 then return out end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+function WC.GetQuickPicks()
+  local out, seen = {}, {}
+  if type(WowAhCompanionDB) == "table" and type(WowAhCompanionDB.favorites) == "table" then
+    for _, fav in ipairs(WowAhCompanionDB.favorites) do
+      local fid = (type(fav) == "table" and tonumber(fav.id)) or tonumber(fav)
+      local fname = (type(fav) == "table" and fav.name) or nil
+      if fid and not seen[fid] then
+        local d = WC.GetItemData(fid)
+        seen[fid] = true
+        out[#out + 1] = { id = fid, label = fname or (d and d.name) or ("Item #" .. fid) }
+        if #out >= 4 then return out end
+      end
+    end
+  end
+  for _, ap in ipairs(WC.ReadAuctionatorFavorites()) do
+    if not seen[ap.id] then
+      seen[ap.id] = true
+      out[#out + 1] = ap
+      if #out >= 4 then return out end
+    end
+  end
+  for _, sp in ipairs(STAR_PICKS) do
+    if not seen[sp.id] then
+      seen[sp.id] = true
+      out[#out + 1] = sp
+      if #out >= 4 then return out end
+    end
+  end
+  return out
+end
+
 function WC.DefaultItemId()
   local ext = rawget(_G, "WowAhMarketData")
   if type(ext) ~= "table" then return nil end
@@ -292,7 +437,51 @@ function WC.SearchMarket(query, limit)
   return out
 end
 
-function WC.TooltipLines(itemId)
+function WC.TooltipRows(itemId, tzOverride)
+  local d = WC.GetItemData(itemId)
+  if not d then return nil end
+  local z = WC.ZoneFor(d.minPrice, d.med7d, d.signal)
+  if (not d.med7d or d.med7d <= 0) and d.minPrice and d.minPrice > 0 then
+    return {
+      {
+        left = "WowAh Min",
+        right = WC.FormatMoneyColored(d.minPrice) .. " (low history)",
+        lr = 0.72, lg = 0.78, lb = 0.88,
+        rr = 0.58, rg = 0.77, rb = 0.99,
+      },
+    }
+  end
+  local deltaTxt = ""
+  if d.med7d and d.med7d > 0 and d.minPrice and d.minPrice > 0 then
+    local pct = math.floor(((d.minPrice - d.med7d) / d.med7d) * 1000 + 0.5) / 10
+    deltaTxt = string.format(" (%s%.1f%%)", pct > 0 and "+" or "", pct)
+  end
+  local rows = {
+    {
+      left = "WowAh 7d Med",
+      right = WC.FormatMoneyColored(d.med7d) .. deltaTxt,
+      lr = 0.72, lg = 0.78, lb = 0.88,
+      rr = 0.95, rg = 0.95, rb = 0.96,
+    },
+    {
+      left = "Signal",
+      right = z.label,
+      lr = 0.72, lg = 0.78, lb = 0.88,
+      rr = z.r, rg = z.g, rb = z.b,
+    },
+  }
+  if d.bestBuy and d.bestBuy ~= "-" and d.bestSell and d.bestSell ~= "-" then
+    rows[#rows + 1] = {
+      left = "Buy / Sell (Local)",
+      right = string.format("%s / %s", WC.ShiftWindow(d.bestBuy, tzOverride), WC.ShiftWindow(d.bestSell, tzOverride)),
+      lr = 0.72, lg = 0.78, lb = 0.88,
+      rr = 0.82, rg = 0.86, rb = 0.94,
+    }
+  end
+  return rows
+end
+
+function WC.TooltipLines(itemId, tzOverride)
   local d = WC.GetItemData(itemId)
   if not d then return nil end
   local z = WC.ZoneFor(d.minPrice, d.med7d, d.signal)
@@ -309,7 +498,7 @@ function WC.TooltipLines(itemId)
   end
   local line2 = nil
   if d.bestBuy and d.bestBuy ~= "-" and d.bestSell and d.bestSell ~= "-" then
-    line2 = string.format("Best Buy %s | Best Sell %s", d.bestBuy, d.bestSell)
+    line2 = string.format("Best Buy %s | Best Sell %s (Local)", WC.ShiftWindow(d.bestBuy, tzOverride), WC.ShiftWindow(d.bestSell, tzOverride))
   end
   return line1, line2, z
 end
@@ -323,6 +512,13 @@ function WC.AttachTooltip()
     local _, link = tip:GetItem()
     local itemId = link and tonumber(string.match(link, "item:(%d+)"))
     if not itemId then return end
+    local rows = WC.TooltipRows(itemId)
+    if rows and tip.AddDoubleLine then
+      for _, row in ipairs(rows) do
+        tip:AddDoubleLine(row.left, row.right, row.lr, row.lg, row.lb, row.rr, row.rg, row.rb)
+      end
+      return
+    end
     local l1, l2, z = WC.TooltipLines(itemId)
     if not l1 then return end
     tip:AddLine(l1, z.r, z.g, z.b)
@@ -416,13 +612,46 @@ function WC.CreatePanel(parent, onSelectItem)
   end
   refreshHouseBtns()
 
-  local badge = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  badge:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -4)
-  badge:SetText("")
-
   local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -30)
+  title:SetWidth(380)
   title:SetText("Search any item above or hover items for MarketData tooltips")
+
+  local pinBtn = CreateFrame("Button", nil, panel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  pinBtn:SetSize(72, 20)
+  pinBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -28)
+  setBoxBackdrop(pinBtn, false)
+  local pinFs = pinBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  pinFs:SetPoint("CENTER", 0, 0)
+  pinFs:SetText("[*] Pin")
+  pinBtn:Hide()
+
+  local badge = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  badge:SetPoint("RIGHT", pinBtn, "LEFT", -8, 0)
+  badge:SetWidth(140)
+  badge:SetJustifyH("RIGHT")
+  badge:SetText("")
+
+  local function refreshPinBtn(itemId, itemName)
+    if not itemId then
+      pinBtn:Hide()
+      return
+    end
+    local pinned = WC.IsFavorite(itemId)
+    setBoxBackdrop(pinBtn, pinned)
+    if pinned then
+      pinFs:SetText("[*] Pinned")
+      pinFs:SetTextColor(1.00, 0.82, 0.18)
+    else
+      pinFs:SetText("[*] Pin")
+      pinFs:SetTextColor(0.75, 0.78, 0.84)
+    end
+    pinBtn:SetScript("OnClick", function()
+      WC.ToggleFavorite(itemId, itemName)
+      refreshPinBtn(itemId, itemName)
+    end)
+    pinBtn:Show()
+  end
 
   local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   sub:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -50)
@@ -559,7 +788,7 @@ function WC.CreatePanel(parent, onSelectItem)
   -- 8 x 3-hour intraday bars
   local barsLbl = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   barsLbl:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -238)
-  barsLbl:SetText("3-Hour Price Blocks (Green = Best Buy, Blue = Best Sell)")
+  barsLbl:SetText("3-Hour Price Blocks (Local Time | Green = Best Buy, Blue = Best Sell)")
 
   local bars = {}
   for i = 1, 8 do
@@ -578,18 +807,14 @@ function WC.CreatePanel(parent, onSelectItem)
 
     local lbl = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     lbl:SetPoint("TOP", bg, "BOTTOM", 0, -3)
-    lbl:SetText(TRAMOS[i])
+    lbl:SetWidth(72)
+    lbl:SetJustifyH("CENTER")
+    lbl:SetText(WC.ShiftWindow(TRAMOS[i], nil, false))
     bars[i] = { fill = fill, lbl = lbl }
   end
 
-  local quickPicks = {
-    { id = 13452, label = "Elixir of the Mongoose" },
-    { id = 13512, label = "Flask of Supreme Power" },
-    { id = 13463, label = "Dreamfoil" },
-    { id = 14342, label = "Mooncloth" },
-  }
   local quickBtns = {}
-  for idx, qp in ipairs(quickPicks) do
+  for idx = 1, 4 do
     local col = (idx - 1) % 2
     local row = math.floor((idx - 1) / 2)
     local qb = CreateFrame("Button", nil, canvas, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -598,18 +823,21 @@ function WC.CreatePanel(parent, onSelectItem)
     setBoxBackdrop(qb, false)
     local qfs = qb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     qfs:SetPoint("CENTER", 0, 0)
-    qfs:SetText(qp.label)
-    qb:SetScript("OnClick", function() pickItem(qp.id) end)
+    qfs:SetText("")
+    qb._fs = qfs
     qb:Hide()
     quickBtns[idx] = qb
   end
 
   function panel:Render(itemId)
     panel._lastItemId = itemId
+    WC.activeHouse = WC.activeHouse or 110
+    refreshHouseBtns()
     local d = WC.GetItemData(itemId)
     if not d then
       title:SetText("Market Chart & 3-Hour Windows")
       badge:SetText("")
+      refreshPinBtn(nil)
       sub:SetText("Search any item above or Shift-Click an item link to inspect 14-day prices & 3-hour sell windows.")
       medLine:Hide()
       yMaxLbl:SetText("")
@@ -622,10 +850,21 @@ function WC.CreatePanel(parent, onSelectItem)
         if lines[i] then lines[i]:Hide() end
       end
       for i = 1, 8 do bars[i].fill:Hide() end
-      for _, qb in ipairs(quickBtns) do qb:Show() end
+      local picks = WC.GetQuickPicks()
+      for idx, qb in ipairs(quickBtns) do
+        local qp = picks[idx]
+        if qp then
+          qb._fs:SetText(qp.label)
+          qb:SetScript("OnClick", function() pickItem(qp.id) end)
+          qb:Show()
+        else
+          qb:Hide()
+        end
+      end
       return
     end
     for _, qb in ipairs(quickBtns) do qb:Hide() end
+    refreshPinBtn(d.itemId, d.name)
     xLeftLbl:Show()
     xRightLbl:Show()
 
@@ -634,11 +873,11 @@ function WC.CreatePanel(parent, onSelectItem)
     badge:SetText(z.label)
     badge:SetTextColor(z.r, z.g, z.b)
     sub:SetText(string.format(
-      "Min: %s  |  7d Med: %s  |  Buy: %s  |  Sell: %s",
+      "Min: %s  |  7d Med: %s  |  Buy: %s  |  Sell: %s (Local)",
       WC.FormatMoney(d.minPrice),
       WC.FormatMoney(d.med7d),
-      tostring(d.bestBuy or "-"),
-      tostring(d.bestSell or "-")
+      WC.ShiftWindow(d.bestBuy or "-", nil, false),
+      WC.ShiftWindow(d.bestSell or "-", nil, false)
     ))
 
     local pts = d.prices or {}

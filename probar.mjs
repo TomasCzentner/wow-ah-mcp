@@ -605,6 +605,12 @@ async function main() {
   const llmsTxtPurge = await resLlmsPurge.text();
   assert.ok(!badRealmsRe.test(llmsTxtPurge), '/llms.txt no debe contener terminos/reinos ajenos a WoW Forever');
 
+  // 18. D-012: Estandar global sin hardcode de TZ local en public/app.js y validacion de formato (Local)
+  const appJsTxt = fs.readFileSync(new URL('./public/app.js', import.meta.url), 'utf8');
+  assert.ok(appJsTxt.includes('getTimezoneOffset()') && appJsTxt.includes('(Local)'), 'public/app.js debe convertir franjas 3h al huso horario local del navegador');
+  const badTzRe = new RegExp(['\\bA' + 'RT\\b', 'UTC' + '-3', 'hora\\s+' + 'AR', 'Argen' + 'tina'].join('|'));
+  assert.ok(!badTzRe.test(appJsTxt), 'public/app.js no debe contener hardcodes de geolocalizacion/TZ local');
+
   console.log('[OK] wow-ah-mcp probar.mjs: all Multi-AH, MCP & Red Team tests passed');
 }
 
