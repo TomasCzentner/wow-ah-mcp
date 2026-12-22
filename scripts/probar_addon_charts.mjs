@@ -248,6 +248,33 @@ for _, f in ipairs(ALL_FRAMES2) do
   end
 end
 assert(openedRecipe == 17571, "D-012: OpenRecipe debe llamarse con 17571 aunque IsTradeSkillReady()==false y learned==false, got: " .. tostring(openedRecipe))
+-- D-012: Reproducir escenario del video (consumir mats al craftear 7/10 no debe marcar falso '3 items' en To Buy)
+local bagMock = { [13466] = 20, [13463] = 20, [8925] = 10 }
+GetItemCount = function(id) return bagMock[tonumber(id)] or 0 end
+SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13466:20,13463:20,8925:10|13452:10")
+local function findText(txt)
+  for _, f in ipairs(ALL_FRAMES2) do
+    if rawget(f, "_txt") == txt then return true end
+  end
+  return false
+end
+assert(findText("3 of 3") and findText("0 of 10"), "Inicial debe ser 3 of 3 ready y 0 of 10 crafted")
+bagMock[13466] = 6; bagMock[13463] = 6; bagMock[8925] = 3
+for _, f in ipairs(ALL_FRAMES2) do
+  local fsObj = rawget(f, "fs")
+  if f._scripts["OnClick"] and type(fsObj) == "table" and rawget(fsObj, "_txt") == "Craft" then
+    f._scripts["OnClick"](f)
+    break
+  end
+end
+for _, f in ipairs(ALL_FRAMES2) do
+  local fsObj = rawget(f, "fs")
+  if f._scripts["OnClick"] and type(fsObj) == "table" and rawget(fsObj, "_txt") == "+" then
+    for k = 1, 7 do f._scripts["OnClick"](f) end
+    break
+  end
+end
+assert(findText("7 of 10") and findText("3 of 3") and findText("|cff8fe3a4None|r"), "D-012: Al craftear 7/10 con 6/6/3 mats restantes, To Buy debe seguir None y Materials Ready 3 of 3")
 SlashCmdList["WOWAH"]("T2|v1|Alchemy|US PvP Alliance|13463:30|13512:1")
 `;
 if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {

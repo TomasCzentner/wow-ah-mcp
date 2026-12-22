@@ -757,6 +757,15 @@ local function unlearnedCraftWarnings()
   return missing
 end
 
+local function effectiveBuyNeed(qty, craftDoneTotal, craftGoalTotal)
+  if not craftGoalTotal or craftGoalTotal <= 0 or not craftDoneTotal or craftDoneTotal <= 0 then
+    return qty
+  end
+  local rem = math.max(0, craftGoalTotal - craftDoneTotal)
+  if rem == 0 then return 0 end
+  return math.ceil((qty * rem) / craftGoalTotal - 1e-6)
+end
+
 refreshUI = function()
   for _, r in ipairs(C.rows) do r:Hide() end
   paintButton(buyTab, C.tab == "buy")
@@ -764,15 +773,16 @@ refreshUI = function()
   paintButton(chartTab, C.tab == "chart")
 
   -- Update summary cards
-  local buyMissingItems, buyReadyItems = 0, 0
-  for _, b in ipairs(C.buys) do
-    if bagCount(b.id) >= b.qty then buyReadyItems = buyReadyItems + 1 else buyMissingItems = buyMissingItems + 1 end
-  end
   local craftDoneTotal, craftGoalTotal = 0, 0
   for _, cr in ipairs(C.crafts) do
     local d = C.craftManual[cr.id] and cr.qty or math.min(cr.qty, C.craftDone[cr.id] or 0)
     craftDoneTotal = craftDoneTotal + d
     craftGoalTotal = craftGoalTotal + cr.qty
+  end
+  local buyMissingItems, buyReadyItems = 0, 0
+  for _, b in ipairs(C.buys) do
+    local needNow = effectiveBuyNeed(b.qty, craftDoneTotal, craftGoalTotal)
+    if bagCount(b.id) >= needNow then buyReadyItems = buyReadyItems + 1 else buyMissingItems = buyMissingItems + 1 end
   end
 
   if #C.buys == 0 and #C.crafts == 0 then
@@ -848,7 +858,8 @@ refreshUI = function()
       r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
       local inBag = bagCount(b.id)
       local bank = math.max(0, totalCount(b.id) - inBag)
-      local missing = math.max(0, b.qty - inBag)
+      local needNow = effectiveBuyNeed(b.qty, craftDoneTotal, craftGoalTotal)
+      local missing = math.max(0, needNow - inBag)
       local ready = missing == 0
 
       r.check:Show()
@@ -858,7 +869,7 @@ refreshUI = function()
       r.icon:SetTexture(itemIcon(b.id))
       r.nameTxt:SetText(itemName(b.id))
       r.nameTxt:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3])
-      r.actionBtn:SetScript("OnClick", function() handleBuyClick(b) end)
+      r.actionBtn:SetScript("OnClick", function() handleBuyClick({ id = b.id, qty = needNow }) end)
       r.actionBtn:SetScript("OnEnter", function(self)
         local liveName = itemName(b.id)
         if r.nameTxt:GetText() ~= liveName then
@@ -867,7 +878,7 @@ refreshUI = function()
         end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(liveName)
-        GameTooltip:AddLine("In bags: " .. inBag .. " / " .. b.qty, 0.9, 0.9, 0.9)
+        GameTooltip:AddLine("In bags: " .. inBag .. " / " .. needNow, 0.9, 0.9, 0.9)
         if bank > 0 then GameTooltip:AddLine("In bank: " .. bank .. " (not counted as bag-ready)", 0.7, 0.7, 0.7) end
         GameTooltip:AddLine("Click: Search AH or Buy at Vendor", 0.56, 0.89, 0.64)
         GameTooltip:Show()
@@ -875,7 +886,7 @@ refreshUI = function()
       r.actionBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
       r.colA:Show(); r.colA:SetText(tostring(inBag))
-      r.colB:Show(); r.colB:SetText(tostring(b.qty))
+      r.colB:Show(); r.colB:SetText(tostring(needNow))
       r.minusBtn:Hide(); r.countTxt:Hide(); r.plusBtn:Hide()
       if ready then
         r.statusTxt:SetText("|cff8fe3a4Ready in bags|r")
