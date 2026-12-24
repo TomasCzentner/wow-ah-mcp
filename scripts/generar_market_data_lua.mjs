@@ -54,6 +54,54 @@ export function buildMarketLua(payload, houseInfo) {
   return { lua: lines.join('\n'), count: items.length };
 }
 
+export function formatFetchError(err) {
+  if (!err) return 'unknown error';
+  const msg = err?.message || String(err);
+  const cause = err?.cause;
+  if (!cause) return msg;
+  const parts = [cause.code, cause.message].filter(Boolean);
+  const detail = parts.length > 0 ? parts.join(' - ') : String(cause);
+  return `${msg} (cause: ${detail})`;
+}
+
+export async function fetchJsonWithRetry(
+  url,
+  {
+    retries = 4,
+    baseDelayMs = 1500,
+    timeoutMs = 20000,
+    fetchImpl = fetch,
+    sleepImpl = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  } = {}
+) {
+  const maxAttempts = Math.max(1, Number(retries) + 1);
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const signal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    try {
+      const res = await fetchImpl(url, signal ? { signal } : {});
+      if (res.ok) {
+        return await res.json();
+      }
+      const err = new Error(`HTTP ${res.status} fetching ${url}`);
+      err.status = res.status;
+      if (res.status !== 429 && (res.status < 500 || res.status > 599)) {
+        err.noRetry = true;
+      }
+      throw err;
+    } catch (err) {
+      if (err?.noRetry || attempt >= maxAttempts - 1) {
+        throw err;
+      }
+      const delay = baseDelayMs * 2 ** attempt;
+      console.warn(`[WARN] Retry ${attempt + 1}/${retries} for ${url} in ${delay}ms: ${formatFetchError(err)}`);
+      await sleepImpl(delay);
+    }
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const arg = k => {
@@ -67,9 +115,7 @@ async function main() {
   const stats = [];
   for (const h of HOUSES) {
     const url = `${baseUrl}/api/export/addon?market=${encodeURIComponent(h.market_id)}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-    const data = await res.json();
+    const data = await fetchJsonWithRetry(url);
     const { lua, count } = buildMarketLua(data, h);
     const filePath = path.join(outDir, `MarketData_${h.house_id}.lua`);
     fs.writeFileSync(filePath, lua, 'utf8');
@@ -82,7 +128,7 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(err => {
-    console.error('[X]', err?.message || err);
+    console.error('[X]', formatFetchError(err));
     process.exit(1);
   });
 }

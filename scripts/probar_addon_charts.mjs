@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { fetchJsonWithRetry, formatFetchError } from './generar_market_data_lua.mjs';
 import { generateQaArtifacts } from './render_addon_qa.mjs';
 
 const require = createRequire('d:/Projects/czai/proyectos/wow-forever/addon/pruebas/t_recordatorio.mjs');
@@ -282,5 +283,53 @@ if (lauxlib.luaL_dostring(L2, to_luastring(checkSlash)) !== 0) {
   process.exit(1);
 }
 console.log('[OK] probar_addon_charts.mjs: Lua syntax, !WCHART parser, AH cache, TooltipLines, CreatePanel & safeRegisterEvent D-012 passed');
+
+// 7. D-012: fetchJsonWithRetry recuperacion tras 2 fetch failed transitorios + preservacion de err.cause
+{
+  let calls = 0;
+  const delays = [];
+  const resOk = await fetchJsonWithRetry('https://wow.czai.dev/api/export/addon?market=demo', {
+    retries: 4,
+    baseDelayMs: 100,
+    timeoutMs: 5000,
+    sleepImpl: async ms => {
+      delays.push(ms);
+    },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls <= 2) {
+        const err = new TypeError('fetch failed');
+        err.cause = { code: 'ECONNRESET', message: 'socket hang up' };
+        throw err;
+      }
+      return { ok: true, status: 200, json: async () => ({ items: [[13463, 'Dreamfoil']] }) };
+    },
+  });
+  assert.equal(calls, 3, 'fetchJsonWithRetry debe recuperarse al 3er intento tras 2 fallos');
+  assert.deepEqual(delays, [100, 200], 'fetchJsonWithRetry debe aplicar backoff exponencial 100ms, 200ms');
+  assert.equal(resOk.items.length, 1);
+
+  let exhaustedErr = null;
+  try {
+    await fetchJsonWithRetry('https://wow.czai.dev/api/export/addon?market=fail', {
+      retries: 2,
+      baseDelayMs: 50,
+      sleepImpl: async () => {},
+      fetchImpl: async () => {
+        const err = new TypeError('fetch failed');
+        err.cause = { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' };
+        throw err;
+      },
+    });
+  } catch (err) {
+    exhaustedErr = err;
+  }
+  assert.ok(exhaustedErr, 'fetchJsonWithRetry debe lanzar error al agotar intentos');
+  assert.equal(exhaustedErr.cause?.code, 'ETIMEDOUT', 'Debe preservar err.cause al agotar intentos');
+  const formatted = formatFetchError(exhaustedErr);
+  assert.ok(formatted.includes('ETIMEDOUT') && formatted.includes('connect ETIMEDOUT'), `formatFetchError debe incluir cause: ${formatted}`);
+  console.log('[OK] D-012 fetchJsonWithRetry + formatFetchError passed');
+}
+
 const qaRes = generateQaArtifacts();
 console.log('[OK] QA Visual 1:1 exported:', qaRes.pngs, 'PNGs at', qaRes.qaDir);
