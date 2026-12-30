@@ -1,0 +1,98 @@
+name: subasta-api
+
+on:
+  schedule:
+    - cron: '40 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: subasta-api
+  cancel-in-progress: true
+
+jobs:
+  foto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: bajar
+        name: Fetch primary snapshot (House 110)
+        env:
+          BLIZZARD_SECRET: ${{ secrets.BLIZZARD_SECRET }}
+        run: node scripts/fetch_blizzard_snapshot.mjs --nube subasta/forever-us-alliance-110 --casa 110 --ruleset 1
+      - id: ya
+        name: Check if hourly artifact already exists (House 110)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOMBRE: ${{ steps.bajar.outputs.nombre }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=$NOMBRE" --jq '[.artifacts[] | select(.expired == false)] | length')
+          echo "ya=$([ "$n" -gt 0 ] && echo si || echo no)" >> "$GITHUB_OUTPUT"
+          echo "artifacts con $NOMBRE: $n"
+      - if: steps.ya.outputs.ya == 'no'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bajar.outputs.nombre }}
+          path: subasta/forever-us-alliance-110/*.json.gz
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+      - name: Publish Multi-AH delta-only update to Cloudflare D1
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' && (steps.ya.outputs.ya == 'no' || github.event_name == 'workflow_dispatch')
+        env:
+          BLIZZARD_SECRET: ${{ secrets.BLIZZARD_SECRET }}
+        run: |
+          export CLOUDFLARE_ACCOUNT_ID=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '\r\n ')
+          export CLOUDFLARE_API_TOKEN=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '\r\n ')
+          cat > /tmp/wrangler-d1.toml << 'EOF'
+          name = "wow-czai-dev"
+          compatibility_date = "2026-11-01"
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "wow-czai-db"
+          database_id = "4099cf19-f101-4bc1-b084-c2cc4ec0fa7d"
+          EOF
+          D1_OK=0
+          CASAS="forever-us-alliance-110:110:1 forever-us-horde-113:113:1 forever-us-alliance-111:111:2 forever-us-horde-114:114:2"
+          for entry in $CASAS; do
+            IFS=: read -r MID CASA RULESET <<< "$entry"
+            DIR="subasta/$MID"
+            mkdir -p "$DIR"
+            if [ "$MID" != "forever-us-alliance-110" ]; then
+              if ! node scripts/fetch_blizzard_snapshot.mjs --nube "$DIR" --casa "$CASA" --ruleset "$RULESET"; then
+                echo "[!] Failed download for $MID (house $CASA); continuing"
+                continue
+              fi
+            fi
+            FOTO=$(ls -1 "$DIR"/*.json.gz 2>/dev/null | head -n 1 || true)
+            if [ -z "$FOTO" ]; then
+              echo "[!] Missing snapshot for $MID; skipping"
+              continue
+            fi
+            SQL="/tmp/update-${MID}.sql"
+            if ! node scripts/actualizar_desde_foto.mjs --foto "$FOTO" --market "$MID" --salida "$SQL"; then
+              echo "[!] Failed SQL generation for $MID; continuing"
+              continue
+            fi
+            if npx --yes wrangler@4.173.1 d1 execute wow-czai-db --remote --yes --file="$SQL" --config /tmp/wrangler-d1.toml; then
+              D1_OK=$((D1_OK + 1))
+            else
+              echo "[!] Failed wrangler D1 execute for $MID; continuing"
+            fi
+          done
+          echo "D1 updated houses: $D1_OK/4"
+          if [ "$D1_OK" -eq 0 ]; then
+            echo "[X] No house updated D1"
+            exit 1
+          fi
